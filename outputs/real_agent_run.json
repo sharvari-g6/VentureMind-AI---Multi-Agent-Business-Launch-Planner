@@ -1,0 +1,277 @@
+{
+    "business_input": {
+        "business_idea": "Healthy meal subscription startup",
+        "location": "Mumbai, India",
+        "budget": 500000
+    },
+    "agent_outputs": {
+        "market_research": {
+            "market_overview": "The Indian healthy‑meal subscription market is expanding at a CAGR of ~11% and is valued at over USD 330 million in 2025. Mumbai, as a tier‑1 city with high disposable income and a growing fitness culture, is a key hub for such services.",
+            "market_demand": "Mumbai’s urban professionals, fitness enthusiasts, and health‑conscious consumers show strong willingness to subscribe to convenient, personalized meal plans, especially for keto, low‑carb, and high‑protein diets.",
+            "industry_trends": [
+                "Growing health consciousness and demand for personalized diet plans",
+                "Rise of digital ordering platforms and e‑commerce penetration",
+                "Advancements in cold‑chain logistics and AI‑enabled meal planning",
+                "Shift towards tier‑2 cities but initial focus remains on tier‑1 metros"
+            ],
+            "competitors": [
+                "Food Darzee",
+                "ParaFit",
+                "Sprink",
+                "ACTIVeat",
+                "Other local cloud‑kitchen meal‑subscription services"
+            ],
+            "opportunities": [
+                "Launch a pilot with a limited menu to validate logistics and customer acquisition",
+                "Partner with local gyms and corporate wellness programs for bulk subscriptions",
+                "Offer tier‑2 city expansion after establishing a robust supply chain",
+                "Leverage AI for personalized meal planning to differentiate from generic meal kits"
+            ],
+            "risks": [
+                "High upfront cost of cold‑chain logistics and kitchen setup",
+                "Intense competition from established players like Food Darzee",
+                "Regulatory compliance and food safety certification delays",
+                "Customer acquisition cost exceeding budget if digital marketing is ineffective"
+            ],
+            "assumptions": [
+                "Target customer segments will be willing to pay premium for personalized nutrition plans",
+                "Local supply chain can support cold‑chain delivery for multiple meals per day",
+                "Digital platform will achieve sufficient user acquisition cost within budget",
+                "Regulatory approvals for food safety and labeling will be obtained without major delays"
+            ],
+            "recommendation": "Start with a lean pilot in Mumbai targeting high‑income professionals and corporate clients, using a small kitchen and a subscription model of 3–4 meals per day. Allocate budget to food sourcing, cold‑chain delivery, and a basic digital platform. Validate demand before scaling to other cities.",
+            "research_sources": [
+                "Food Darzee Startup Deep Dive: Funding, Model, Risks — https://www.indianstartuptimes.com/startup-deep-dive/food-darzee-deep-dive",
+                "Healthy-Meal Subscriptions: Indian Market Edition — https://www.entrepreneur.com/en-in/news-and-trends/healthy-meal-subscriptions-indian-market-edition/447612",
+                "Food Subscription Market Size & Opportunities, 2026-2033 — https://www.coherentmarketinsights.com/industry-reports/food-subscription-market",
+                "Top Market Research and for Healthy Meal Subscription in India — https://aviaanaccounting.com/top-market-research-and-feasibility-study-for-healthy-meal-subscription-in-india",
+                "India Food Subscription Market Size & Share Growth | 2035 — https://www.expertmarketresearch.com/reports/india-food-subscription-market"
+            ],
+            "research_status": "live_search_completed"
+        },
+        "target_audience": {
+            "target_segments": [
+                "Urban professionals in tech and finance",
+                "Health‑conscious families",
+                "Fitness enthusiasts",
+                "Corporate wellness programs"
+            ],
+            "primary_persona": "A 32‑year‑old marketing executive living in South Mumbai who works long hours, values health, and is willing to pay a premium for convenient, balanced meals delivered to her office or home.",
+            "demographics": [
+                "Urban professionals aged 25-40",
+                "Middle to upper-middle income",
+                "Health-conscious families"
+            ],
+            "psychographics": [
+                "Health‑savvy",
+                "Time‑constrained",
+                "Wants to maintain fitness goals",
+                "Values sustainability and local sourcing"
+            ],
+            "pain_points": [
+                "Limited time for cooking",
+                "Lack of healthy meal options",
+                "Uncertainty about nutrition quality"
+            ],
+            "buying_behaviour": [
+                "Research online reviews before subscribing",
+                "Prefer flexible subscription plans",
+                "Value convenience and health benefits"
+            ],
+            "preferred_channels": [
+                "Social media ads (Instagram, Facebook, LinkedIn)",
+                "Influencer partnerships",
+                "Local fitness centers and co-working spaces"
+            ],
+            "willingness_to_pay": "Customers are likely to pay a moderate premium for convenience and quality, with willingness to pay higher for personalized nutrition plans and eco‑friendly packaging.",
+            "assumptions": [
+                "Need to validate that Mumbai residents are willing to pay for healthy meal subscriptions",
+                "Need to confirm price sensitivity and preferred meal types"
+            ],
+            "recommendation": "Start with a pilot in South Mumbai targeting professionals in tech and finance hubs, use Instagram and LinkedIn ads plus partnerships with nearby gyms. Offer a 2‑week trial to gather feedback and refine pricing before scaling."
+        },
+        "cost_estimation": {
+            "cost_categories": [
+                "Shared kitchen lease and utilities",
+                "Kitchen equipment and utensils",
+                "Initial ingredient inventory",
+                "Branding and packaging",
+                "Marketing and promotion",
+                "Legal and compliance",
+                "Working capital"
+            ],
+            "one_time_costs": [
+                "Shared kitchen lease deposit (₹50,000)",
+                "Kitchen equipment purchase (₹1,00,000)",
+                "Initial ingredient stock (₹1,00,000)",
+                "Branding and packaging design (₹30,000)",
+                "Legal registration and permits (₹20,000)"
+            ],
+            "recurring_costs": [
+                "Shared kitchen rent and utilities (₹60,000)",
+                "Ingredient replenishment (₹50,000)",
+                "Staff salaries (₹30,000)",
+                "Marketing (₹10,000)",
+                "Delivery logistics (₹20,000)"
+            ],
+            "estimated_initial_investment": "₹3,50,000–₹4,50,000",
+            "estimated_initial_investment_min_inr": 350000.0,
+            "estimated_initial_investment_max_inr": 450000.0,
+            "estimated_monthly_operating_cost": "₹1,50,000–₹2,00,000",
+            "contingency_reserve": "Reserve 10% of initial investment (~₹35,000) for unforeseen costs such as regulatory fees or equipment repairs.",
+            "budget_feasibility": "The full estimated initial investment range fits within the available budget of ₹5,00,000.00. Estimated remaining budget: ₹50,000.00 after accounting for the maximum estimate. This is a preliminary calculation; actual costs and working capital requirements must still be verified.",
+            "cost_reduction_strategies": [
+                "Negotiate a short-term lease or use a co‑working kitchen",
+                "Source ingredients in bulk from local wholesalers",
+                "Use reusable or low‑cost packaging",
+                "Leverage free social media channels for marketing",
+                "Start with a smaller customer base to reduce inventory"
+            ],
+            "assumptions": [
+                "Business operates from a shared kitchen space",
+                "Initial team of 3 staff (chef, delivery, admin)",
+                "Subscription model with 50 initial customers",
+                "Marketing via social media and local events",
+                "No major equipment purchase beyond kitchen supplies"
+            ],
+            "recommendation": "Proceed with a pilot launch targeting 30–40 customers, using a shared kitchen and minimal marketing to stay within the ₹5,00,000 budget. Reassess after 3 months."
+        },
+        "marketing_strategy": {
+            "marketing_objectives": [
+                "Generate 500 new subscriptions within 2 months",
+                "Achieve a 5% conversion rate from paid ads",
+                "Build an email list of 1,000 engaged prospects",
+                "Establish brand awareness in target neighborhoods"
+            ],
+            "brand_positioning": "Premium, locally sourced, nutritionally balanced meals delivered in eco‑friendly packaging",
+            "marketing_channels": [
+                "Instagram & Facebook for visual storytelling and ads",
+                "Google Search for intent‑based traffic",
+                "Email marketing for nurturing",
+                "Local fitness & wellness blogs for influencer outreach",
+                "Pop‑up stalls at coworking hubs for direct engagement"
+            ],
+            "campaign_ideas": [
+                "Influencer partnership with Mumbai fitness and wellness bloggers",
+                "Referral program offering a free meal for every successful signup",
+                "Limited‑time launch discount for first 100 subscribers",
+                "Pop‑up tasting stalls at coworking spaces",
+                "Email drip campaign educating on meal prep benefits"
+            ],
+            "customer_acquisition_strategy": "Leverage micro‑influencers and referral incentives to generate word‑of‑mouth, supported by targeted Facebook/Instagram ads focused on health and convenience benefits",
+            "customer_retention_strategy": "Implement a subscription tier with flexible delivery windows, send monthly nutrition tips, and offer a loyalty points system redeemable for free meals",
+            "marketing_budget_allocation": [
+                "Digital ads (FB/IG): ₹200,000",
+                "Influencer & referral program: ₹100,000",
+                "Pop‑up stalls & event logistics: ₹80,000",
+                "Email marketing & content creation: ₹50,000",
+                "Contingency & analytics: ₹70,000"
+            ],
+            "performance_kpis": [
+                "Cost per acquisition (CPA)",
+                "Email open and click‑through rates",
+                "Social media engagement (likes, shares, comments)"
+            ],
+            "campaign_timeline": [
+                "Week 1-2: Pre‑launch teaser on social media & email list building",
+                "Week 3-4: Influencer & referral launch, pop‑ups",
+                "Week 5-6: Email drip & content marketing",
+                "Week 7-8: Retargeting ads & loyalty program rollout"
+            ],
+            "assumptions": [
+                "Target demographic is urban professionals aged 25-40 with disposable income",
+                "Local competition includes established meal kit services and food delivery apps",
+                "Marketing budget of ₹500,000 is allocated solely for launch phase",
+                "Digital channels will dominate due to cost-effectiveness",
+                "Offline events will be limited to a few pop‑up stalls"
+            ],
+            "recommendation": "Execute a phased, low‑budget digital launch with strong influencer and referral components, while keeping offline touchpoints minimal to stay within the ₹500,000 cap. Validate assumptions on audience reach and adjust spend after the first month based on CPA and engagement data."
+        },
+        "financial_analysis": {
+            "revenue_assumptions": [
+                "Assumes each customer subscribes to one meal plan per month",
+                "Assumes a modest price point to attract health‑conscious consumers",
+                "Assumes initial marketing will bring in 30–40 customers"
+            ],
+            "average_selling_price_inr": 800.0,
+            "monthly_units": 35,
+            "variable_cost_per_unit_inr": 400.0,
+            "fixed_monthly_cost_inr": 150000.0,
+            "monthly_growth_rate_percent": 5.0,
+            "projection_months": 6,
+            "financial_risks": [
+                "High dependency on shared kitchen availability",
+                "Fluctuations in ingredient prices",
+                "Customer churn if quality or delivery falters",
+                "Regulatory changes affecting food safety compliance"
+            ],
+            "sensitivity_analysis": [
+                "Base case: Revenue ₹28,000.00, net profit/loss ₹-1,36,000.00, net margin -485.71%.",
+                "20% revenue decline: Revenue ₹22,400.00, net profit/loss ₹-1,41,600.00, net margin -632.14%.",
+                "15% increase in variable costs: Revenue ₹28,000.00, net profit/loss ₹-1,38,100.00, net margin -493.21%.",
+                "15% increase in fixed costs: Revenue ₹28,000.00, net profit/loss ₹-1,58,500.00, net margin -566.07%."
+            ],
+            "assumptions": [
+                "Business operates from a shared kitchen",
+                "Initial team of 3 staff (chef, delivery, admin)",
+                "Subscription model with 35 customers",
+                "Marketing via social media and local events",
+                "No major equipment purchase beyond kitchen supplies"
+            ],
+            "recommendation": "Proceed with a pilot launch targeting 30–40 customers, using a shared kitchen and minimal marketing to stay within the ₹5,00,000 budget. Reassess after 3 months.",
+            "estimated_monthly_revenue": "Calculated monthly revenue: ₹28,000.00.",
+            "estimated_monthly_profit_or_loss": "Calculated monthly profit/loss: ₹-1,36,000.00.",
+            "break_even_analysis": "The business needs approximately 375 units per month to break even. This assumes a selling price of ₹800.00 and variable cost of ₹400.00 per unit. Required monthly revenue is approximately ₹3,00,000.00.",
+            "roi_estimate": "Illustrative monthly ROI is -34.00%. It is calculated using monthly profit/loss of ₹-1,36,000.00 divided by initial investment of ₹4,00,000.00. This is not an annualized ROI.",
+            "financial_viability": "The business shows an illustrative monthly operating loss under the supplied assumptions. It is not currently profitable at the projected sales volume. Calculated monthly profit/loss is ₹-1,36,000.00.",
+            "gross_profit_margin_percent": 50.0,
+            "net_profit_margin_percent": -485.71,
+            "initial_investment_used_inr": 400000.0,
+            "monthly_revenue_projection": [
+                {
+                    "month": 1,
+                    "projected_revenue": 29400.0
+                },
+                {
+                    "month": 2,
+                    "projected_revenue": 30870.0
+                },
+                {
+                    "month": 3,
+                    "projected_revenue": 32413.5
+                },
+                {
+                    "month": 4,
+                    "projected_revenue": 34034.18
+                },
+                {
+                    "month": 5,
+                    "projected_revenue": 35735.88
+                },
+                {
+                    "month": 6,
+                    "projected_revenue": 37522.68
+                }
+            ],
+            "cash_flow_analysis": "Opening cash after estimated initial investment: ₹1,00,000.00. Monthly cash inflows: ₹28,000.00. Monthly cash outflows: ₹1,64,000.00. Net monthly cash flow: ₹-1,36,000.00. Illustrative closing cash: ₹-,36,000.00. This is a simplified one-month illustration, not a complete cash flow forecast."
+        }
+    },
+    "validation_report": {
+        "validation_status": "warnings_found",
+        "total_issues": 1,
+        "error_count": 0,
+        "warning_count": 1,
+        "budget": 500000,
+        "estimated_initial_investment_max_inr": 450000.0,
+        "remaining_budget_after_initial_investment_inr": 50000.0,
+        "total_marketing_allocation_inr": 500000.0,
+        "issues": [
+            {
+                "severity": "warning",
+                "category": "marketing_budget",
+                "message": "Marketing allocation of ₹500,000.00 exceeds the ₹50,000.00 remaining after the maximum initial investment estimate by ₹450,000.00.",
+                "recommendation": "Review the marketing allocation and confirm whether marketing expenses are already included in the Cost Estimator's initial investment."
+            }
+        ]
+    }
+}

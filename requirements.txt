@@ -10,3 +10,4 @@ python-dotenv
 pytest
 httpx
 langchain-groq
+langchain-tavily
