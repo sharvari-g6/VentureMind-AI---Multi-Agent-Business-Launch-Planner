@@ -135,10 +135,24 @@ def main():
         # 4. MARKETING STRATEGIST AGENT
         print("\n[4/5] Running Marketing Strategist Agent...")
 
+        minimum_investment = (
+            cost_result.estimated_initial_investment_min_inr
+        )
+
+        provisional_remaining_budget = max(
+            0,
+            budget - minimum_investment
+        )
+
+        print(
+            "\nProvisional Marketing Budget: "
+            f"Rs. {provisional_remaining_budget:,.2f}"
+        )
+
         marketing_result = run_marketing_strategy(
             business_idea=idea,
             location=location,
-            budget=budget
+            budget=provisional_remaining_budget
         )
 
         results["marketing_strategy"] = convert_to_dict(marketing_result)

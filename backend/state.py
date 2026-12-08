@@ -16,12 +16,18 @@ class BusinessState(TypedDict):
     marketing_strategy: Optional[dict[str, Any]]
     financial_analysis: Optional[dict[str, Any]]
 
+    # Cross-agent validation
+    validation_report: Optional[dict[str, Any]]
+
     # Critic agent
     critic_feedback: Optional[dict[str, Any]]
     quality_score: Optional[float]
 
     # Revision management
     revision_count: int
+
+    # Human-in-the-Loop
+    human_approval: Optional[bool]
 
     # Final output
     final_plan: Optional[dict[str, Any]]

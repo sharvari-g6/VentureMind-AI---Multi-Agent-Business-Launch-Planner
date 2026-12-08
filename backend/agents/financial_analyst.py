@@ -328,30 +328,26 @@ analysis using the supplied information.
 # ==================================================
 
 def format_inr(amount: float) -> str:
-    """Format currency using Indian comma grouping."""
+    """Format numbers using the Indian numbering system."""
+    is_negative = amount < 0
 
-    formatted = f"{amount:.2f}"
-
+    formatted = f"{abs(amount):.2f}"
     integer_part, decimal_part = formatted.split(".")
 
     if len(integer_part) > 3:
-
         last_three = integer_part[-3:]
         remaining = integer_part[:-3]
 
         groups = []
-
         while remaining:
             groups.insert(0, remaining[-2:])
             remaining = remaining[:-2]
 
-        integer_part = (
-            ",".join(groups)
-            + ","
-            + last_three
-        )
+        integer_part = ",".join(groups) + "," + last_three
 
-    return f"₹{integer_part}.{decimal_part}"
+    sign = "-" if is_negative else ""
+
+    return f"{sign}₹{integer_part}.{decimal_part}"
 
 
 # ==================================================
