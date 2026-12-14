@@ -1,4 +1,5 @@
 
+import json
 import time
 
 from pydantic import BaseModel, Field, field_validator
@@ -121,9 +122,8 @@ INSTRUCTIONS:
 
 BUDGET:
 
-- Respect the available business budget.
-- Marketing allocations must not silently exceed the
-  available budget.
+- Respect the available marketing budget provided.
+- Marketing allocations must not silently exceed it.
 - Clearly label allocations as illustrative.
 - Do not assume the entire business budget is available
   for marketing.
@@ -137,6 +137,19 @@ RELIABILITY:
   engagement statistics or guaranteed ROI.
 - KPIs should be suggested metrics, not fabricated results.
 - Clearly identify assumptions requiring validation.
+
+REVISION RULES:
+
+- When revision instructions are supplied, prioritize them.
+- Review the previous marketing strategy before revising.
+- Correct the specific issues identified by the Critic.
+- Reconsider affected channels, campaigns, budget allocations
+  and campaign timelines.
+- Maintain consistency with the target audience and available
+  marketing budget.
+- Do not change unrelated recommendations without a reason.
+- Never blindly copy the previous output.
+- If no revision instruction is supplied, perform a fresh analysis.
 
 OUTPUT:
 
@@ -156,11 +169,18 @@ Develop a marketing strategy for the following business.
 
 Business Idea: {business_idea}
 Location: {location}
-Available Budget: ₹{budget}
+Available Marketing Budget: ₹{budget}
+
+Previous Marketing Strategy:
+{previous_output}
+
+Orchestrator Revision Instructions:
+{revision_instruction}
 
 {retry_note}
 
 Provide a realistic and actionable launch marketing strategy.
+Clearly distinguish illustrative allocations from actual expenses.
 """
     )
 ])
@@ -173,8 +193,57 @@ MAX_ATTEMPTS = 3
 def run_marketing_strategy(
     business_idea: str,
     location: str,
-    budget: float
+    budget: float,
+    revision_instruction: str | None = None,
+    previous_output: dict | None = None
 ) -> MarketingStrategyOutput:
+
+    # Input validation
+    if (
+        not isinstance(business_idea, str)
+        or not business_idea.strip()
+    ):
+        raise ValueError("Business idea cannot be empty.")
+
+    if (
+        not isinstance(location, str)
+        or not location.strip()
+    ):
+        raise ValueError("Location cannot be empty.")
+
+    if (
+        isinstance(budget, bool)
+        or not isinstance(budget, (int, float))
+        or budget < 0
+    ):
+        raise ValueError("Marketing budget must be a non-negative number.")
+
+    if revision_instruction is not None:
+        if (
+            not isinstance(revision_instruction, str)
+            or not revision_instruction.strip()
+        ):
+            raise ValueError(
+                "Revision instruction must be a non-empty string."
+            )
+
+    if previous_output is not None:
+        if not isinstance(previous_output, dict):
+            raise ValueError(
+                "Previous output must be a dictionary."
+            )
+
+    previous_output_text = (
+        json.dumps(previous_output, ensure_ascii=False, indent=2)
+        if previous_output is not None
+        else "No previous marketing strategy available."
+    )
+
+    revision_instruction_text = (
+        revision_instruction
+        if revision_instruction
+        else "No revision requested. Perform the initial marketing analysis."
+    )
 
     llm = get_llm()
 
@@ -191,16 +260,18 @@ def run_marketing_strategy(
 
         try:
             result = chain.invoke({
-                "business_idea": business_idea,
-                "location": location,
+                "business_idea": business_idea.strip(),
+                "location": location.strip(),
                 "budget": budget,
+                "previous_output": previous_output_text,
+                "revision_instruction": revision_instruction_text,
                 "retry_note": retry_note
             })
 
-            if isinstance(result, MarketingStrategyOutput):
-                return result
+            if not isinstance(result, MarketingStrategyOutput):
+                result = MarketingStrategyOutput.model_validate(result)
 
-            return MarketingStrategyOutput.model_validate(result)
+            return result
 
         except Exception as error:
 
@@ -222,6 +293,7 @@ Ensure all lists contain the required number
 of distinct items.
 Clearly label illustrative budget allocations.
 Do not invent campaign performance statistics.
+Respect the available marketing budget.
 """
 
                 time.sleep(attempt)

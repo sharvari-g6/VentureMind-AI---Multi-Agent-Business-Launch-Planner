@@ -40,13 +40,9 @@ class FinancialAnalysisOutput(BaseModel):
     LLM supplies assumptions and qualitative analysis.
 
     Python independently calculates all financial metrics.
-    Computed fields have defaults because the LLM does not
-    need to generate them.
     """
 
-    # ----------------------------------------------
     # LLM-generated assumptions
-    # ----------------------------------------------
 
     revenue_assumptions: list[str] = Field(
         min_length=2,
@@ -95,7 +91,7 @@ class FinancialAnalysisOutput(BaseModel):
     sensitivity_analysis: list[str] = Field(
         min_length=2,
         max_length=5,
-        description="Two to five qualitative sensitivity observations."
+        description="Two to five distinct sensitivity observations."
     )
 
     assumptions: list[str] = Field(
@@ -109,9 +105,7 @@ class FinancialAnalysisOutput(BaseModel):
         description="Practical financial recommendation."
     )
 
-    # ----------------------------------------------
     # Python-generated calculated fields
-    # ----------------------------------------------
 
     estimated_monthly_revenue: str = ""
 
@@ -135,9 +129,7 @@ class FinancialAnalysisOutput(BaseModel):
 
     cash_flow_analysis: str = ""
 
-    # ----------------------------------------------
     # Validation
-    # ----------------------------------------------
 
     @field_validator(
         "average_selling_price_inr",
@@ -215,11 +207,6 @@ class FinancialAnalysisOutput(BaseModel):
 # 2. JSON-MODE PROMPT
 # ==================================================
 
-# Include the Pydantic schema in the prompt.
-# This is important when using JSON mode because JSON mode
-# guarantees JSON formatting, but does not itself guarantee
-# that every required schema field is present.
-
 OUTPUT_SCHEMA = json.dumps(
     FinancialAnalysisOutput.model_json_schema(),
     ensure_ascii=False,
@@ -253,6 +240,26 @@ IMPORTANT RULES:
 8. Consider operating expenses, margins and uncertainty.
 9. Include important financial risks.
 10. Do not claim profitability without supporting assumptions.
+
+REVISION RULES:
+
+11. If a previous financial analysis is provided, review it
+    before generating the revised analysis.
+
+12. Follow the Orchestrator's revision instructions carefully.
+
+13. Correct the specific issues identified by the Critic.
+
+14. Preserve valid assumptions from the previous analysis
+    unless they need to change to resolve an identified issue.
+
+15. Ensure revised assumptions remain consistent with the
+    business idea, location, available budget and cost estimation.
+
+16. Do not blindly copy the previous analysis.
+
+17. Do not generate calculated financial metrics.
+    Python will recalculate all financial results after your response.
 
 NUMERICAL INPUTS:
 
@@ -313,8 +320,20 @@ Available budget (INR): {budget}
 Cost estimation output:
 {cost_estimation}
 
+Previous financial analysis:
+{previous_output}
+
+Orchestrator revision instructions:
+{revision_instruction}
+
+{retry_note}
+
 Prepare the financial assumptions and financial feasibility
 analysis using the supplied information.
+
+If previous financial analysis is available, improve it according
+to the revision instructions. If no revision is requested, prepare
+the initial financial analysis.
             """,
         ),
     ]
@@ -329,16 +348,19 @@ analysis using the supplied information.
 
 def format_inr(amount: float) -> str:
     """Format numbers using the Indian numbering system."""
+
     is_negative = amount < 0
 
     formatted = f"{abs(amount):.2f}"
     integer_part, decimal_part = formatted.split(".")
 
     if len(integer_part) > 3:
+
         last_three = integer_part[-3:]
         remaining = integer_part[:-3]
 
         groups = []
+
         while remaining:
             groups.insert(0, remaining[-2:])
             remaining = remaining[:-2]
@@ -426,27 +448,21 @@ def _calculate_financial_results(
 
     fixed_costs = result.fixed_monthly_cost_inr
 
-    # ----------------------------------------------
     # Revenue
-    # ----------------------------------------------
 
     monthly_revenue = calculate_revenue(
         price,
         units,
     )
 
-    # ----------------------------------------------
     # Variable costs
-    # ----------------------------------------------
 
     total_variable_costs = round(
         variable_cost_per_unit * units,
         2,
     )
 
-    # ----------------------------------------------
     # Monthly profit / loss
-    # ----------------------------------------------
 
     monthly_profit = calculate_monthly_profit(
         price,
@@ -455,9 +471,7 @@ def _calculate_financial_results(
         fixed_costs,
     )
 
-    # ----------------------------------------------
     # Gross and net profit margins
-    # ----------------------------------------------
 
     gross_margin = calculate_gross_profit_margin(
         monthly_revenue,
@@ -469,9 +483,7 @@ def _calculate_financial_results(
         monthly_profit,
     )
 
-    # ----------------------------------------------
     # Break-even
-    # ----------------------------------------------
 
     if price > variable_cost_per_unit:
 
@@ -505,9 +517,7 @@ def _calculate_financial_results(
             "contribution margin before scaling."
         )
 
-    # ----------------------------------------------
     # ROI
-    # ----------------------------------------------
 
     roi = calculate_roi_percent(
         monthly_profit,
@@ -522,9 +532,7 @@ def _calculate_financial_results(
         "This is not an annualized ROI."
     )
 
-    # ----------------------------------------------
     # Monthly revenue projection
-    # ----------------------------------------------
 
     revenue_projection = project_monthly_revenue(
         monthly_revenue,
@@ -532,9 +540,7 @@ def _calculate_financial_results(
         result.projection_months,
     )
 
-    # ----------------------------------------------
     # Cash flow
-    # ----------------------------------------------
 
     opening_cash = max(
         budget - initial_investment,
@@ -575,18 +581,14 @@ def _calculate_financial_results(
             "the launch is not fully funded."
         )
 
-    # ----------------------------------------------
     # Budget feasibility
-    # ----------------------------------------------
 
     budget_check = check_budget_feasibility(
         initial_investment,
         budget,
     )
 
-    # ----------------------------------------------
     # Sensitivity analysis
-    # ----------------------------------------------
 
     scenarios = {
         "20_percent_revenue_decline": {
@@ -632,9 +634,7 @@ def _calculate_financial_results(
             f"{scenario['net_profit_margin_percent']:.2f}%."
         )
 
-    # ----------------------------------------------
     # Financial viability
-    # ----------------------------------------------
 
     if not budget_check["within_budget"]:
 
@@ -668,9 +668,7 @@ def _calculate_financial_results(
         f"{format_inr(monthly_profit)}."
     )
 
-    # ----------------------------------------------
     # Return Python-calculated fields
-    # ----------------------------------------------
 
     return {
         "estimated_monthly_revenue": (
@@ -712,16 +710,22 @@ def run_financial_analysis(
     location: str,
     budget: float,
     cost_estimation: dict | None = None,
+    revision_instruction: str | None = None,
+    previous_output: dict | None = None,
 ) -> FinancialAnalysisOutput:
     """
     Run the Financial Analyst Agent.
 
-    Uses JSON mode instead of tool/function calling
-    to avoid malformed Groq tool-call arguments.
+    Supports initial analysis and targeted revisions.
+
+    Uses JSON mode instead of tool/function calling.
+
+    LLM generates assumptions.
+    Python independently calculates all financial metrics.
     """
 
     # ----------------------------------------------
-    # Input validation
+    # 1. Input validation
     # ----------------------------------------------
 
     if (
@@ -755,8 +759,28 @@ def run_financial_analysis(
 
     check_budget_feasibility(0, budget)
 
+    if revision_instruction is not None:
+
+        if (
+            not isinstance(revision_instruction, str)
+            or not revision_instruction.strip()
+        ):
+            raise ValueError(
+                "Revision instruction must be a non-empty string."
+            )
+
+    if previous_output is not None:
+
+        if isinstance(previous_output, BaseModel):
+            previous_output = previous_output.model_dump()
+
+        if not isinstance(previous_output, dict):
+            raise ValueError(
+                "Previous financial analysis must be a dictionary."
+            )
+
     # ----------------------------------------------
-    # Prepare cost estimation
+    # 2. Prepare cost estimation
     # ----------------------------------------------
 
     if isinstance(cost_estimation, BaseModel):
@@ -780,8 +804,28 @@ def run_financial_analysis(
         default=str,
     )
 
+    previous_output_json = (
+        json.dumps(
+            previous_output,
+            ensure_ascii=False,
+            indent=2,
+            default=str,
+        )
+        if previous_output
+        else "No previous financial analysis is available."
+    )
+
+    instruction_text = (
+        revision_instruction.strip()
+        if revision_instruction
+        else (
+            "No revision requested. "
+            "Generate the initial financial analysis."
+        )
+    )
+
     # ----------------------------------------------
-    # Configure JSON-mode LLM
+    # 3. Configure JSON-mode LLM
     # ----------------------------------------------
 
     llm = get_llm()
@@ -794,12 +838,22 @@ def run_financial_analysis(
     chain = prompt | structured_llm
 
     # ----------------------------------------------
-    # Execute with retries
+    # 4. Execute with retries
     # ----------------------------------------------
 
     last_error = None
 
     for attempt in range(3):
+
+        retry_note = (
+            ""
+            if attempt == 0
+            else (
+                "Your previous response failed validation or "
+                "processing. Review the requirements carefully "
+                "and generate a corrected JSON response."
+            )
+        )
 
         try:
 
@@ -808,9 +862,13 @@ def run_financial_analysis(
                 "location": location.strip(),
                 "budget": budget,
                 "cost_estimation": cost_json,
+                "previous_output": previous_output_json,
+                "revision_instruction": instruction_text,
+                "retry_note": retry_note,
             })
 
-            # Validate the returned result.
+            # Validate LLM output
+
             if isinstance(result, FinancialAnalysisOutput):
 
                 validated_result = result
@@ -823,14 +881,16 @@ def run_financial_analysis(
                     )
                 )
 
-            # Python calculates all financial results.
+            # Python calculates all financial results
+
             calculated_results = _calculate_financial_results(
                 result=validated_result,
                 budget=float(budget),
                 initial_investment=initial_investment,
             )
 
-            # Replace any model-generated calculated fields.
+            # Replace model-generated calculated fields
+
             final_result = validated_result.model_copy(
                 update=calculated_results
             )

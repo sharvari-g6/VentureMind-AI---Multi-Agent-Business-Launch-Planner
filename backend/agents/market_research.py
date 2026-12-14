@@ -1,4 +1,5 @@
 
+import json
 import time
 
 from pydantic import BaseModel, Field, field_validator
@@ -8,7 +9,10 @@ from backend.llm import get_llm
 from backend.tools.market_search import search_market_information
 
 
-# 1. Structured output schema
+# ==================================================
+# 1. STRUCTURED OUTPUT SCHEMA
+# ==================================================
+
 class MarketResearchOutput(BaseModel):
 
     market_overview: str = Field(
@@ -53,7 +57,6 @@ class MarketResearchOutput(BaseModel):
         description="A practical market-entry recommendation considering the available budget."
     )
 
-    # Sources are populated by our code, not invented by the LLM.
     research_sources: list[str] = Field(
         default_factory=list,
         description="Verified titles and URLs returned by the search tool."
@@ -81,7 +84,10 @@ class MarketResearchOutput(BaseModel):
         return items
 
 
-# 2. System prompt
+# ==================================================
+# 2. SYSTEM PROMPT
+# ==================================================
+
 SYSTEM_PROMPT = """
 You are a professional Market Research Analyst
 working for a business launch planning platform.
@@ -130,6 +136,15 @@ BUDGET CONSIDERATION:
 - Consider a pilot launch when appropriate.
 - Do not invent detailed cost estimates or allocations.
 
+REVISION INSTRUCTIONS:
+
+- When revision instructions are provided, address them carefully.
+- Use the previous output as context, not as unquestionable truth.
+- Correct the identified problems.
+- Preserve valid findings that do not need correction.
+- Do not introduce unsupported claims to satisfy revision requests.
+- Do not ignore important evidence from supplied research.
+
 OUTPUT QUALITY:
 
 - Do not include prompt instructions in the answer.
@@ -138,7 +153,10 @@ OUTPUT QUALITY:
 """
 
 
-# 3. Prompt template
+# ==================================================
+# 3. PROMPT TEMPLATE
+# ==================================================
+
 prompt = ChatPromptTemplate.from_messages([
     ("system", SYSTEM_PROMPT),
     (
@@ -157,11 +175,22 @@ Web Research Results:
 Research Availability:
 {research_status}
 
+Previous Market Research Output:
+{previous_output}
+
+Revision Instructions:
+{revision_instruction}
+
+Additional Retry Instructions:
 {retry_note}
 
 Use the retrieved evidence carefully.
+
 If no web research was available, do not pretend
 that you performed live research.
+
+If revision instructions are provided, improve the previous
+assessment while preserving valid findings.
 
 Provide a realistic assessment for other
 specialist agents in the business launch workflow.
@@ -170,14 +199,21 @@ specialist agents in the business launch workflow.
 ])
 
 
-# 4. Search context preparation
-def _prepare_research_context(search_response: dict) -> tuple[str, list[str]]:
+# ==================================================
+# 4. SEARCH CONTEXT PREPARATION
+# ==================================================
+
+def _prepare_research_context(
+    search_response: dict
+) -> tuple[str, list[str]]:
+
     results = search_response.get("results", [])
 
     context_parts = []
     sources = []
 
     for result in results:
+
         title = result.get("title", "Untitled result")
         url = result.get("url", "")
         content = result.get("content", "")
@@ -199,36 +235,57 @@ def _prepare_research_context(search_response: dict) -> tuple[str, list[str]]:
     return "\n---\n".join(context_parts), sources
 
 
-# 5. Agent execution function with retry handling
+# ==================================================
+# 5. AGENT EXECUTION
+# ==================================================
+
 MAX_ATTEMPTS = 3
 
 
 def run_market_research(
     business_idea: str,
     location: str,
-    budget: float
+    budget: float,
+    revision_instruction: str | None = None,
+    previous_output: dict | None = None,
 ) -> MarketResearchOutput:
 
-    # First, attempt live web research.
+    print("\n[MARKET RESEARCH AGENT] Starting...")
+
+    if revision_instruction:
+        print(
+            "[MARKET RESEARCH AGENT] Revision requested: "
+            f"{revision_instruction}"
+        )
+
+    # --------------------------------------------------
+    # 5.1 LIVE WEB RESEARCH
+    # --------------------------------------------------
+
     research_status = "live_search_completed"
     research_sources = []
 
     try:
+
         query = (
             f"{business_idea} market demand trends competitors "
             f"opportunities risks in {location}"
         )
 
+        if revision_instruction:
+            query += f" {revision_instruction}"
+
         search_response = search_market_information(query)
 
-        research_context, research_sources = _prepare_research_context(
-            search_response
+        research_context, research_sources = (
+            _prepare_research_context(search_response)
         )
 
         if not research_sources:
             research_status = "search_returned_no_usable_sources"
 
     except Exception as search_error:
+
         print(
             "Market Research Agent: web search unavailable. "
             f"Continuing without live sources: {search_error}"
@@ -242,6 +299,36 @@ def run_market_research(
 
         research_status = "search_unavailable"
 
+    # --------------------------------------------------
+    # 5.2 PREPARE PREVIOUS OUTPUT
+    # --------------------------------------------------
+
+    if previous_output:
+
+        previous_output_context = json.dumps(
+            previous_output,
+            ensure_ascii=False,
+            indent=2,
+            default=str,
+        )
+
+    else:
+
+        previous_output_context = (
+            "No previous Market Research output. "
+            "This is the initial agent execution."
+        )
+
+    instruction_context = (
+        revision_instruction.strip()
+        if revision_instruction
+        else "No revision instructions. Perform the initial assessment."
+    )
+
+    # --------------------------------------------------
+    # 5.3 STRUCTURED LLM
+    # --------------------------------------------------
+
     llm = get_llm()
 
     structured_llm = llm.with_structured_output(
@@ -253,27 +340,39 @@ def run_market_research(
     retry_note = ""
     last_error = None
 
+    # --------------------------------------------------
+    # 5.4 RETRY HANDLING
+    # --------------------------------------------------
+
     for attempt in range(1, MAX_ATTEMPTS + 1):
 
         try:
+
             result = chain.invoke({
                 "business_idea": business_idea,
                 "location": location,
                 "budget": budget,
                 "research_context": research_context,
                 "research_status": research_status,
-                "retry_note": retry_note
+                "previous_output": previous_output_context,
+                "revision_instruction": instruction_context,
+                "retry_note": retry_note,
             })
 
             if not isinstance(result, MarketResearchOutput):
-                result = MarketResearchOutput.model_validate(result)
 
-            # Source references and search status are determined
-            # by our code, not by the LLM.
+                result = MarketResearchOutput.model_validate(
+                    result
+                )
+
+            print(
+                "[MARKET RESEARCH AGENT] Assessment completed."
+            )
+
             return result.model_copy(
                 update={
                     "research_sources": research_sources,
-                    "research_status": research_status
+                    "research_status": research_status,
                 }
             )
 

@@ -3,31 +3,31 @@ from typing import TypedDict, Optional, Any
 
 
 class BusinessState(TypedDict):
-
-    # User input
     business_idea: str
     location: str
     budget: float
 
-    # Individual agent outputs
+    # Specialist agent outputs
     market_research: Optional[dict[str, Any]]
     target_audience: Optional[dict[str, Any]]
     cost_estimation: Optional[dict[str, Any]]
     marketing_strategy: Optional[dict[str, Any]]
     financial_analysis: Optional[dict[str, Any]]
 
-    # Cross-agent validation
+    # Validation and critic outputs
     validation_report: Optional[dict[str, Any]]
-
-    # Critic agent
     critic_feedback: Optional[dict[str, Any]]
     quality_score: Optional[float]
 
-    # Revision management
+    # Orchestrator outputs
+    orchestrator_decision: Optional[dict[str, Any]]
+    agents_to_revise: Optional[list[str]]
+    revision_instructions: Optional[dict[str, str]]
+
+    # Revision tracking
     revision_count: int
+    max_revisions: int
 
-    # Human-in-the-Loop
+    # Human approval and final output
     human_approval: Optional[bool]
-
-    # Final output
     final_plan: Optional[dict[str, Any]]

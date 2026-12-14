@@ -1,5 +1,6 @@
 
 import math
+import json
 import time
 
 from pydantic import (
@@ -179,6 +180,18 @@ BUDGET FEASIBILITY:
 - Consider whether a smaller pilot launch is feasible.
 - Account for recurring expenses and working capital.
 
+REVISION RULES:
+
+- When revision instructions are supplied, prioritize them.
+- Review the previous cost estimation before generating a revision.
+- Correct the specific issues identified by the Critic.
+- Reconsider affected cost categories and investment ranges.
+- Maintain consistency between cost categories, one-time costs,
+  recurring costs and the numerical investment range.
+- Do not change unrelated estimates without a clear reason.
+- Never blindly copy the previous output.
+- If no revision instruction is supplied, perform a fresh analysis.
+
 OUTPUT:
 
 - Complete every required field.
@@ -200,6 +213,12 @@ Estimate the costs for launching the following business.
 Business Idea: {business_idea}
 Location: {location}
 Available Budget: ₹{budget}
+
+Previous Cost Estimation:
+{previous_output}
+
+Orchestrator Revision Instructions:
+{revision_instruction}
 
 {retry_note}
 
@@ -259,7 +278,6 @@ def _calculate_budget_feasibility(
         maximum_check["surplus_or_shortfall"]
     )
 
-    # Case 1: Entire investment range fits the budget
     if maximum_check["within_budget"]:
 
         return (
@@ -272,7 +290,6 @@ def _calculate_budget_feasibility(
             "working capital requirements must still be verified."
         )
 
-    # Case 2: Only the lower estimate fits
     if minimum_check["within_budget"]:
 
         return (
@@ -284,7 +301,6 @@ def _calculate_budget_feasibility(
             "or increasing the available budget."
         )
 
-    # Case 3: Even the minimum estimate exceeds the budget
     return (
         "The available budget is insufficient even for the lower end "
         "of the estimated investment range. "
@@ -302,7 +318,9 @@ MAX_ATTEMPTS = 3
 def run_cost_estimation(
     business_idea: str,
     location: str,
-    budget: float
+    budget: float,
+    revision_instruction: str | None = None,
+    previous_output: dict | None = None
 ) -> CostEstimatorOutput:
 
     # Input validation
@@ -322,8 +340,22 @@ def run_cost_estimation(
             "Location cannot be empty."
         )
 
-    # Validate budget using the existing calculator
     check_budget_feasibility(0, budget)
+
+    if revision_instruction is not None:
+        if (
+            not isinstance(revision_instruction, str)
+            or not revision_instruction.strip()
+        ):
+            raise ValueError(
+                "Revision instruction must be a non-empty string."
+            )
+
+    if previous_output is not None:
+        if not isinstance(previous_output, dict):
+            raise ValueError(
+                "Previous output must be a dictionary."
+            )
 
     llm = get_llm()
 
@@ -336,6 +368,18 @@ def run_cost_estimation(
     retry_note = ""
     last_error = None
 
+    previous_output_text = (
+        json.dumps(previous_output, ensure_ascii=False, indent=2)
+        if previous_output is not None
+        else "No previous cost estimation available."
+    )
+
+    revision_instruction_text = (
+        revision_instruction
+        if revision_instruction
+        else "No revision requested. Perform the initial cost analysis."
+    )
+
     for attempt in range(1, MAX_ATTEMPTS + 1):
 
         try:
@@ -344,6 +388,8 @@ def run_cost_estimation(
                 "business_idea": business_idea.strip(),
                 "location": location.strip(),
                 "budget": budget,
+                "previous_output": previous_output_text,
+                "revision_instruction": revision_instruction_text,
                 "retry_note": retry_note
             })
 
@@ -355,7 +401,6 @@ def run_cost_estimation(
                     result
                 )
 
-            # Calculator independently determines feasibility
             feasibility = _calculate_budget_feasibility(
                 minimum_estimate=(
                     result.estimated_initial_investment_min_inr
@@ -366,7 +411,6 @@ def run_cost_estimation(
                 budget=budget
             )
 
-            # Replace LLM's feasibility assessment
             return result.model_copy(
                 update={
                     "budget_feasibility": feasibility

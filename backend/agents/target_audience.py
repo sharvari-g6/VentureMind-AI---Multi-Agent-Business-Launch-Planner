@@ -1,4 +1,5 @@
 
+import json
 import time
 
 from pydantic import BaseModel, Field, field_validator
@@ -130,6 +131,17 @@ BUDGET CONSIDERATION:
 - Prefer focused initial customer segments over
   unnecessarily broad targeting.
 
+REVISION INSTRUCTIONS:
+
+- If revision instructions are provided, address them carefully.
+- Use the previous output as context when revising.
+- Improve the specific sections identified by the Critic.
+- Preserve valid information that does not need revision.
+- Do not introduce unsupported customer research or statistics.
+- Ensure the revised output remains consistent with the
+  business idea, location and available budget.
+- Do not blindly repeat the previous output.
+
 OUTPUT:
 
 - Complete every required field.
@@ -151,10 +163,19 @@ Business Idea: {business_idea}
 Location: {location}
 Available Budget: ₹{budget}
 
+PREVIOUS OUTPUT:
+{previous_output}
+
+REVISION INSTRUCTIONS:
+{revision_instruction}
+
 {retry_note}
 
 Identify realistic potential customers and explain
 how the business could effectively reach them.
+
+If this is a revision, use the previous output and
+revision instructions to improve the analysis.
 """
     )
 ])
@@ -167,7 +188,9 @@ MAX_ATTEMPTS = 3
 def run_target_audience(
     business_idea: str,
     location: str,
-    budget: float
+    budget: float,
+    revision_instruction: str | None = None,
+    previous_output: dict | None = None
 ) -> TargetAudienceOutput:
 
     llm = get_llm()
@@ -181,6 +204,18 @@ def run_target_audience(
     retry_note = ""
     last_error = None
 
+    previous_output_context = (
+        json.dumps(previous_output, indent=2, ensure_ascii=False)
+        if previous_output is not None
+        else "No previous output. This is the initial analysis."
+    )
+
+    revision_context = (
+        revision_instruction.strip()
+        if revision_instruction and revision_instruction.strip()
+        else "No revision instructions. Perform the initial analysis."
+    )
+
     for attempt in range(1, MAX_ATTEMPTS + 1):
 
         try:
@@ -188,6 +223,8 @@ def run_target_audience(
                 "business_idea": business_idea,
                 "location": location,
                 "budget": budget,
+                "previous_output": previous_output_context,
+                "revision_instruction": revision_context,
                 "retry_note": retry_note
             })
 
@@ -215,6 +252,7 @@ Include every required field.
 Ensure all lists contain 2 to 5 distinct items.
 Do not omit any fields.
 Avoid unsupported factual claims.
+Follow the revision instructions if provided.
 """
 
                 time.sleep(attempt)
