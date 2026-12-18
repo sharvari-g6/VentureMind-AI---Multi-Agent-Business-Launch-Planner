@@ -1,5 +1,6 @@
 
 from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.memory import MemorySaver
 
 from backend.state import BusinessState
 
@@ -10,41 +11,222 @@ from backend.graph.nodes import (
     marketing_strategy_node,
     financial_analysis_node,
     cross_agent_validation_node,
+    critic_review_node,
+    orchestrator_node,
 )
 
+from backend.graph.human_review import human_review_node
 
-def build_workflow():
+
+# ==================================================
+# ROUTING AFTER ORCHESTRATOR
+# ==================================================
+
+def route_after_orchestrator(state: BusinessState) -> str:
     """
-    Builds and compiles the VentureMind AI multi-agent workflow.
+    Decide whether to revise specialist outputs
+    or proceed to Human Review.
     """
+
+    decision = state.get("orchestrator_decision") or {}
+    orchestrator_status = decision.get("decision")
+
+    if orchestrator_status == "revise":
+
+        agents_to_revise = state.get("agents_to_revise") or []
+
+        if not agents_to_revise:
+            raise ValueError(
+                "Orchestrator requested revision but did not "
+                "select any specialist agents."
+            )
+
+        print("\n[LANGGRAPH] Revision cycle triggered.")
+        print(f"[LANGGRAPH] Selected agents: {agents_to_revise}")
+
+        return "revise"
+
+    if orchestrator_status == "ready_for_human_review":
+
+        print(
+            "\n[LANGGRAPH] Specialist review completed. "
+            "Proceeding to Human Review."
+        )
+
+        return "human_review"
+
+    raise ValueError(
+        "Invalid Orchestrator decision: "
+        f"{orchestrator_status}"
+    )
+
+
+# ==================================================
+# ROUTING AFTER HUMAN REVIEW
+# ==================================================
+
+def route_after_human_review(state: BusinessState) -> str:
+    """
+    Decide what happens after human review.
+
+    revision_requested:
+        Restart specialist execution.
+
+    approved:
+        End the current workflow.
+
+    rejected_revision_limit_reached:
+        Stop because no more revisions are allowed.
+    """
+
+    workflow_status = state.get("workflow_status")
+
+    if workflow_status == "revision_requested":
+
+        agents_to_revise = state.get("agents_to_revise") or []
+
+        if not agents_to_revise:
+            raise ValueError(
+                "Human requested revision but no specialist "
+                "agents were selected."
+            )
+
+        print("\n[LANGGRAPH] Human revision requested.")
+        print(f"[LANGGRAPH] Feedback: {state.get('human_feedback')}")
+
+        return "revise"
+
+    if workflow_status == "approved":
+        print("\n[LANGGRAPH] Human approval received.")
+        return "end"
+
+    if workflow_status == "rejected_revision_limit_reached":
+        print(
+            "\n[LANGGRAPH] Human rejected the proposal, "
+            "but the revision limit has been reached."
+        )
+        return "end"
+
+    raise ValueError(
+        f"Invalid Human Review status: {workflow_status}"
+    )
+
+
+# ==================================================
+# BUILD LANGGRAPH WORKFLOW
+# ==================================================
+
+def build_workflow(checkpointer=None):
 
     workflow = StateGraph(BusinessState)
 
-    # Register specialist agent nodes
+    # --------------------------------------------------
+    # SPECIALIST NODES
+    # --------------------------------------------------
+
     workflow.add_node("market_research", market_research_node)
     workflow.add_node("target_audience", target_audience_node)
     workflow.add_node("cost_estimation", cost_estimation_node)
     workflow.add_node("marketing_strategy", marketing_strategy_node)
     workflow.add_node("financial_analysis", financial_analysis_node)
 
-    # Register cross-agent validation node
+    # --------------------------------------------------
+    # VALIDATION AND REVIEW NODES
+    # --------------------------------------------------
+
     workflow.add_node(
         "cross_agent_validation",
-        cross_agent_validation_node
+        cross_agent_validation_node,
     )
 
-    # Define execution order
+    workflow.add_node(
+        "critic_review",
+        critic_review_node,
+    )
+
+    workflow.add_node(
+        "orchestrator",
+        orchestrator_node,
+    )
+
+    workflow.add_node(
+        "human_review",
+        human_review_node,
+    )
+
+    # --------------------------------------------------
+    # INITIAL EXECUTION
+    # --------------------------------------------------
+
     workflow.add_edge(START, "market_research")
+
+    # --------------------------------------------------
+    # SPECIALIST EXECUTION ORDER
+    # --------------------------------------------------
+
     workflow.add_edge("market_research", "target_audience")
     workflow.add_edge("target_audience", "cost_estimation")
     workflow.add_edge("cost_estimation", "marketing_strategy")
     workflow.add_edge("marketing_strategy", "financial_analysis")
-    workflow.add_edge("financial_analysis", "cross_agent_validation")
-    workflow.add_edge("cross_agent_validation", END)
 
-    # Compile the workflow
-    return workflow.compile()
+    # --------------------------------------------------
+    # VALIDATION AND CRITIC REVIEW
+    # --------------------------------------------------
+
+    workflow.add_edge(
+        "financial_analysis",
+        "cross_agent_validation",
+    )
+
+    workflow.add_edge(
+        "cross_agent_validation",
+        "critic_review",
+    )
+
+    workflow.add_edge(
+        "critic_review",
+        "orchestrator",
+    )
+
+    # --------------------------------------------------
+    # ORCHESTRATOR ROUTING
+    # --------------------------------------------------
+
+    workflow.add_conditional_edges(
+        "orchestrator",
+        route_after_orchestrator,
+        {
+            "revise": "market_research",
+            "human_review": "human_review",
+        },
+    )
+
+    # --------------------------------------------------
+    # HUMAN REVIEW ROUTING
+    # --------------------------------------------------
+
+    workflow.add_conditional_edges(
+        "human_review",
+        route_after_human_review,
+        {
+            "revise": "market_research",
+            "end": END,
+        },
+    )
+
+    # --------------------------------------------------
+    # COMPILE WORKFLOW
+    # --------------------------------------------------
+
+    return workflow.compile(checkpointer=checkpointer)
 
 
-# Compiled LangGraph application
-business_graph = build_workflow()
+# ==================================================
+# COMPILED WORKFLOW WITH CHECKPOINTING
+# ==================================================
+
+memory_saver = MemorySaver()
+
+business_graph = build_workflow(
+    checkpointer=memory_saver
+)

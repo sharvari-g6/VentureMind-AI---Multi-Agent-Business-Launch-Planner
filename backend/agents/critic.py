@@ -246,6 +246,13 @@ Assign a realistic score from 0 to 100:
 
 Return a complete structured evaluation using the
 provided output schema.
+
+IMPORTANT JSON REQUIREMENT:
+Return the response as valid JSON.
+The response must be a single JSON object.
+Do not include Markdown fences or explanatory text
+outside the JSON object.
+Use the exact field names defined in the output schema.
 """
 
     # --------------------------------------------------

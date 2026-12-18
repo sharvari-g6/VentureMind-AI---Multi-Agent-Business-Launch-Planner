@@ -3,6 +3,7 @@ from typing import TypedDict, Optional, Any
 
 
 class BusinessState(TypedDict):
+    # Business input
     business_idea: str
     location: str
     budget: float
@@ -14,7 +15,7 @@ class BusinessState(TypedDict):
     marketing_strategy: Optional[dict[str, Any]]
     financial_analysis: Optional[dict[str, Any]]
 
-    # Validation and critic outputs
+    # Validation and Critic outputs
     validation_report: Optional[dict[str, Any]]
     critic_feedback: Optional[dict[str, Any]]
     quality_score: Optional[float]
@@ -28,6 +29,10 @@ class BusinessState(TypedDict):
     revision_count: int
     max_revisions: int
 
-    # Human approval and final output
+    # Human-in-the-Loop
     human_approval: Optional[bool]
+    human_feedback: Optional[str]
+    workflow_status: Optional[str]
+
+    # Final output
     final_plan: Optional[dict[str, Any]]
