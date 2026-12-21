@@ -49,6 +49,7 @@ def test_workflow_contains_all_nodes():
         "critic_review",
         "orchestrator",
         "human_review",
+        "final_plan_generator",
     }
 
     assert expected_nodes.issubset(node_names)
@@ -83,18 +84,22 @@ def test_workflow_executes_nodes_in_sequence():
             "backend.graph.workflow.cost_estimation_node",
             side_effect=make_mock_node(
                 "cost_estimation",
-                {"cost_estimation": {
-                    "estimated_initial_investment_min_inr": 400000
-                }},
+                {
+                    "cost_estimation": {
+                        "estimated_initial_investment_min_inr": 400000
+                    }
+                },
             ),
         ),
         patch(
             "backend.graph.workflow.marketing_strategy_node",
             side_effect=make_mock_node(
                 "marketing_strategy",
-                {"marketing_strategy": {
-                    "brand_positioning": "Affordable healthy meals"
-                }},
+                {
+                    "marketing_strategy": {
+                        "brand_positioning": "Affordable healthy meals"
+                    }
+                },
             ),
         ),
         patch(
@@ -108,11 +113,13 @@ def test_workflow_executes_nodes_in_sequence():
             "backend.graph.workflow.cross_agent_validation_node",
             side_effect=make_mock_node(
                 "cross_agent_validation",
-                {"validation_report": {
-                    "status": "passed",
-                    "errors": [],
-                    "warnings": [],
-                }},
+                {
+                    "validation_report": {
+                        "status": "passed",
+                        "errors": [],
+                        "warnings": [],
+                    }
+                },
             ),
         ),
         patch(
@@ -157,6 +164,20 @@ def test_workflow_executes_nodes_in_sequence():
                 },
             ),
         ),
+        patch(
+            "backend.graph.workflow.final_plan_generator_node",
+            side_effect=make_mock_node(
+                "final_plan_generator",
+                {
+                    "final_plan": {
+                        "executive_summary": {
+                            "business_name": "Healthy Meal Subscription"
+                        }
+                    },
+                    "workflow_status": "completed",
+                },
+            ),
+        ),
     ):
         graph = build_workflow()
         result = graph.invoke(TEST_STATE)
@@ -171,6 +192,7 @@ def test_workflow_executes_nodes_in_sequence():
         "critic_review",
         "orchestrator",
         "human_review",
+        "final_plan_generator",
     ]
 
     assert result["market_research"]["market_overview"] == "Growing market"
@@ -182,7 +204,10 @@ def test_workflow_executes_nodes_in_sequence():
     assert result["quality_score"] == 90
     assert result["orchestrator_decision"]["decision"] == "ready_for_human_review"
     assert result["human_approval"] is True
-    assert result["workflow_status"] == "approved"
+    assert result["workflow_status"] == "completed"
+    assert result["final_plan"]["executive_summary"]["business_name"] == (
+        "Healthy Meal Subscription"
+    )
 
 
 def test_route_after_human_review_rejects_missing_agents():
@@ -235,13 +260,14 @@ def test_route_after_orchestrator_rejects_invalid_decision():
         assert "Invalid Orchestrator decision" in str(exc)
 
 
-def test_route_after_human_review_ends_when_approved():
+def test_route_after_human_review_generates_final_plan_when_approved():
     state = {
         "workflow_status": "approved",
+        "human_approval": True,
         "agents_to_revise": [],
     }
 
-    assert route_after_human_review(state) == "end"
+    assert route_after_human_review(state) == "generate_final_plan"
 
 
 def test_route_after_human_review_restarts_on_rejection():
@@ -268,7 +294,6 @@ def test_route_after_human_review_stops_at_revision_limit():
     assert route_after_human_review(state) == "end"
 
 
-
 def test_route_after_human_review_rejects_invalid_status():
     state = {
         "workflow_status": "invalid_status",
@@ -285,6 +310,7 @@ def test_route_after_human_review_rejects_invalid_status():
 def test_workflow_repeats_when_orchestrator_requests_revision():
     execution_order = []
     orchestrator_calls = []
+    final_plan_calls = []
 
     def make_mock_node(node_name, output_key, output_value):
         def mock_node(state):
@@ -330,6 +356,19 @@ def test_workflow_repeats_when_orchestrator_requests_revision():
             "revision_instructions": {},
         }
 
+    def mock_final_plan_generator(state):
+        final_plan_calls.append(state.copy())
+        execution_order.append("final_plan_generator")
+
+        return {
+            "final_plan": {
+                "executive_summary": {
+                    "business_name": "Healthy Meal Subscription"
+                }
+            },
+            "workflow_status": "completed",
+        }
+
     with (
         patch(
             "backend.graph.workflow.market_research_node",
@@ -344,7 +383,7 @@ def test_workflow_repeats_when_orchestrator_requests_revision():
             side_effect=make_mock_node(
                 "target_audience",
                 "target_audience",
-                {},
+                {"primary_persona": "Working professionals"},
             ),
         ),
         patch(
@@ -352,7 +391,7 @@ def test_workflow_repeats_when_orchestrator_requests_revision():
             side_effect=make_mock_node(
                 "cost_estimation",
                 "cost_estimation",
-                {},
+                {"estimated_initial_investment_min_inr": 400000},
             ),
         ),
         patch(
@@ -360,7 +399,7 @@ def test_workflow_repeats_when_orchestrator_requests_revision():
             side_effect=make_mock_node(
                 "marketing_strategy",
                 "marketing_strategy",
-                {},
+                {"brand_positioning": "Affordable healthy meals"},
             ),
         ),
         patch(
@@ -368,7 +407,7 @@ def test_workflow_repeats_when_orchestrator_requests_revision():
             side_effect=make_mock_node(
                 "financial_analysis",
                 "financial_analysis",
-                {},
+                {"estimated_monthly_revenue": 300000},
             ),
         ),
         patch(
@@ -376,7 +415,7 @@ def test_workflow_repeats_when_orchestrator_requests_revision():
             side_effect=make_mock_node(
                 "cross_agent_validation",
                 "validation_report",
-                {"status": "passed"},
+                {"status": "passed", "errors": [], "warnings": []},
             ),
         ),
         patch(
@@ -395,6 +434,10 @@ def test_workflow_repeats_when_orchestrator_requests_revision():
             "backend.graph.workflow.human_review_node",
             side_effect=mock_human_review,
         ),
+        patch(
+            "backend.graph.workflow.final_plan_generator_node",
+            side_effect=mock_final_plan_generator,
+        ),
     ):
         graph = build_workflow()
         result = graph.invoke(TEST_STATE)
@@ -408,6 +451,22 @@ def test_workflow_repeats_when_orchestrator_requests_revision():
     assert execution_order.count("orchestrator") == 2
     assert execution_order.count("human_review") == 1
 
+    # The final plan must be generated exactly once, after human approval.
+    assert len(final_plan_calls) == 1
+    assert execution_order[-2:] == [
+        "human_review",
+        "final_plan_generator",
+    ]
+
+    assert final_plan_calls[0]["human_approval"] is True
+    assert final_plan_calls[0]["workflow_status"] == "approved"
+
     assert result["orchestrator_decision"]["decision"] == "ready_for_human_review"
     assert result["human_approval"] is True
-    assert result["workflow_status"] == "approved"
+    assert result["workflow_status"] == "completed"
+    assert result["final_plan"]["executive_summary"]["business_name"] == (
+        "Healthy Meal Subscription"
+    )
+
+
+

@@ -16,6 +16,27 @@ from backend.graph.nodes import (
 )
 
 from backend.graph.human_review import human_review_node
+from backend.agents.final_plan_generator import (
+    generate_final_business_plan,
+)
+
+
+# ==================================================
+# FINAL BUSINESS PLAN NODE
+# ==================================================
+
+def final_plan_generator_node(state: BusinessState) -> dict:
+    """
+    Generate the final business plan after human approval.
+
+    The generator independently verifies that human approval
+    has been received before producing the final plan.
+    """
+
+    print("\n[LANGGRAPH] Human approval confirmed.")
+    print("[LANGGRAPH] Generating the final business launch plan...")
+
+    return generate_final_business_plan(state)
 
 
 # ==================================================
@@ -73,7 +94,7 @@ def route_after_human_review(state: BusinessState) -> str:
         Restart specialist execution.
 
     approved:
-        End the current workflow.
+        Generate the final business plan.
 
     rejected_revision_limit_reached:
         Stop because no more revisions are allowed.
@@ -97,8 +118,17 @@ def route_after_human_review(state: BusinessState) -> str:
         return "revise"
 
     if workflow_status == "approved":
+
+        if state.get("human_approval") is not True:
+            raise ValueError(
+                "Workflow status is approved, but explicit "
+                "human approval is missing."
+            )
+
         print("\n[LANGGRAPH] Human approval received.")
-        return "end"
+        print("[LANGGRAPH] Proceeding to final plan generation.")
+
+        return "generate_final_plan"
 
     if workflow_status == "rejected_revision_limit_reached":
         print(
@@ -152,6 +182,15 @@ def build_workflow(checkpointer=None):
     workflow.add_node(
         "human_review",
         human_review_node,
+    )
+
+    # --------------------------------------------------
+    # FINAL PLAN GENERATION NODE
+    # --------------------------------------------------
+
+    workflow.add_node(
+        "final_plan_generator",
+        final_plan_generator_node,
     )
 
     # --------------------------------------------------
@@ -210,8 +249,18 @@ def build_workflow(checkpointer=None):
         route_after_human_review,
         {
             "revise": "market_research",
+            "generate_final_plan": "final_plan_generator",
             "end": END,
         },
+    )
+
+    # --------------------------------------------------
+    # FINAL PLAN COMPLETION
+    # --------------------------------------------------
+
+    workflow.add_edge(
+        "final_plan_generator",
+        END,
     )
 
     # --------------------------------------------------

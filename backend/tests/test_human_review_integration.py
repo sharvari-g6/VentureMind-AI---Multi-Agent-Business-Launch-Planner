@@ -152,8 +152,26 @@ def mock_orchestrator():
     }
 
 
+def mock_final_plan():
+    return {
+        "final_plan": {
+            "executive_summary": {
+                "business_name": "Healthy Meal Subscription",
+                "business_overview": (
+                    "A healthy meal subscription startup in Mumbai."
+                ),
+            },
+            "final_recommendations": [
+                "Finalize suppliers.",
+                "Launch the subscription service.",
+            ],
+        },
+        "workflow_status": "completed",
+    }
+
+
 # --------------------------------------------------
-# MOCK ALL NODES EXCEPT HUMAN REVIEW
+# MOCK ALL SPECIALIST AND REVIEW NODES
 # --------------------------------------------------
 
 def mocked_workflow_nodes():
@@ -162,6 +180,7 @@ def mocked_workflow_nodes():
     inside backend.graph.workflow.
 
     Human Review is deliberately NOT mocked.
+    Final Plan Generator is mocked separately.
     """
 
     return (
@@ -201,7 +220,7 @@ def mocked_workflow_nodes():
 
 
 # --------------------------------------------------
-# TEST 1: HUMAN APPROVAL
+# TEST 1: HUMAN APPROVAL AND FINAL PLAN GENERATION
 # --------------------------------------------------
 
 def test_workflow_pauses_and_resumes_after_human_approval():
@@ -214,17 +233,26 @@ def test_workflow_pauses_and_resumes_after_human_approval():
         }
     }
 
-    # ExitStack correctly enters all eight patch contexts.
     with ExitStack() as stack:
 
         for mock_patch in mocked_workflow_nodes():
             stack.enter_context(mock_patch)
 
+        # Mock final plan generation to avoid a real Groq call.
+        final_plan_mock = stack.enter_context(
+            patch(
+                "backend.graph.workflow.final_plan_generator_node",
+                side_effect=make_mock_node(mock_final_plan()),
+            )
+        )
+
         graph = build_workflow(
             checkpointer=checkpointer
         )
 
-        # FIRST INVOCATION: workflow should pause.
+        # --------------------------------------------------
+        # FIRST INVOCATION: WORKFLOW SHOULD PAUSE
+        # --------------------------------------------------
 
         result = graph.invoke(
             TEST_STATE,
@@ -251,9 +279,15 @@ def test_workflow_pauses_and_resumes_after_human_approval():
         assert review_data["location"] == "Mumbai, India"
         assert review_data["budget"] == 500000.0
 
+        # The workflow must be paused at Human Review.
         assert graph.get_state(config).next == ("human_review",)
 
-        # SECOND INVOCATION: resume with approval.
+        # Final plan must not be generated before approval.
+        final_plan_mock.assert_not_called()
+
+        # --------------------------------------------------
+        # SECOND INVOCATION: RESUME WITH APPROVAL
+        # --------------------------------------------------
 
         resumed_result = graph.invoke(
             Command(
@@ -265,15 +299,33 @@ def test_workflow_pauses_and_resumes_after_human_approval():
             config=config,
         )
 
-        assert resumed_result["human_approval"] is True
+        # --------------------------------------------------
+        # VERIFY HUMAN APPROVAL
+        # --------------------------------------------------
 
-        assert resumed_result["workflow_status"] == "approved"
+        assert resumed_result["human_approval"] is True
 
         assert (
             resumed_result["human_feedback"]
             == "The proposal looks good."
         )
 
+        # --------------------------------------------------
+        # VERIFY FINAL PLAN GENERATION
+        # --------------------------------------------------
+
+        final_plan_mock.assert_called_once()
+
+        assert resumed_result["final_plan"] is not None
+
+        assert (
+            resumed_result["final_plan"]["executive_summary"]["business_name"]
+            == "Healthy Meal Subscription"
+        )
+
+        assert resumed_result["workflow_status"] == "completed"
+
+        # The workflow must have finished.
         assert graph.get_state(config).next == ()
 
 
@@ -331,6 +383,11 @@ def test_workflow_revises_specialists_after_human_rejection():
             "backend.graph.workflow.orchestrator_node",
             side_effect=make_mock_node(mock_orchestrator()),
         ),
+
+        patch(
+            "backend.graph.workflow.final_plan_generator_node",
+            side_effect=make_mock_node(mock_final_plan()),
+        ) as final_plan_mock,
     ):
 
         graph = build_workflow(
@@ -363,6 +420,9 @@ def test_workflow_revises_specialists_after_human_rejection():
         assert cost_mock.call_count == 1
         assert marketing_mock.call_count == 1
         assert finance_mock.call_count == 1
+
+        # Final plan must not be generated before approval.
+        final_plan_mock.assert_not_called()
 
         # --------------------------------------------------
         # SECOND INVOCATION: REJECT AND REQUEST REVISION
@@ -435,6 +495,11 @@ def test_workflow_revises_specialists_after_human_rejection():
         assert marketing_mock.call_count == 2
         assert finance_mock.call_count == 2
 
-        # Workflow should be waiting for another review.
+        # --------------------------------------------------
+        # VERIFY FINAL PLAN WAS NOT GENERATED
+        # --------------------------------------------------
 
+        final_plan_mock.assert_not_called()
+
+        # Workflow should be waiting for another review.
         assert graph.get_state(config).next == ("human_review",)
