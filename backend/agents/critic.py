@@ -72,8 +72,7 @@ def _has_validation_errors(validation_report: dict) -> bool:
     """
     Determine whether deterministic validation found errors.
 
-    Validation errors always require revision, regardless
-    of the Critic LLM's recommendation.
+    Validation errors always require revision.
     """
 
     error_count = validation_report.get("error_count", 0)
@@ -107,12 +106,10 @@ def run_critic_review(
     validation_report: dict,
 ) -> CriticOutput:
     """
-    Review all specialist agent outputs and the cross-agent
+    Review specialist agent outputs and the cross-agent
     validation report.
 
-    The Critic evaluates the quality and consistency of the
-    proposed business plan and recommends whether revision
-    is required.
+    Uses function calling to enforce the CriticOutput schema.
     """
 
     business_input = _to_dict(business_input)
@@ -150,7 +147,7 @@ def run_critic_review(
         )
 
     # --------------------------------------------------
-    # Prepare review context
+    # PREPARE REVIEW CONTEXT
     # --------------------------------------------------
 
     review_context = {
@@ -180,8 +177,8 @@ Review the following information carefully:
 EVALUATION CRITERIA
 
 1. Market Research
-   - Is the market analysis relevant to the business idea?
-   - Are the claims and competitor observations credible?
+   - Is the market analysis relevant?
+   - Are claims and competitor observations credible?
    - Are important market risks identified?
 
 2. Target Audience
@@ -190,37 +187,36 @@ EVALUATION CRITERIA
    - Are customer assumptions realistic?
 
 3. Cost Estimation
-   - Are initial investment estimates reasonable?
+   - Are investment estimates reasonable?
    - Are setup and operating costs considered?
-   - Is the proposed investment compatible with the available budget?
+   - Is the investment compatible with the available budget?
 
 4. Marketing Strategy
-   - Does the marketing strategy target the identified audience?
+   - Does the strategy target the identified audience?
    - Are marketing allocations reasonable?
-   - Are customer acquisition targets realistic?
+   - Are acquisition targets realistic?
 
 5. Financial Analysis
    - Are revenue and cost assumptions reasonable?
-   - Is the projected profitability credible?
+   - Is projected profitability credible?
    - Are break-even, ROI, cash flow and financial risks considered?
-   - Does the financial analysis align with the Cost Estimator?
+   - Does the financial analysis align with cost estimation?
 
 6. Cross-Agent Consistency
    - Review every issue in the validation report.
    - Identify contradictions between specialist agents.
-   - Give particular attention to budget and financial inconsistencies.
+   - Pay particular attention to budget and financial inconsistencies.
 
 IMPORTANT RULES
 
 - Do not invent facts or figures.
 - Do not treat unsupported assumptions as verified facts.
 - Do not blindly trust an agent's conclusions.
-- Give specific feedback instead of generic statements.
+- Give specific and actionable feedback.
 - Distinguish critical issues from warnings.
-- A high quality score must be supported by the actual outputs.
-- If important information is missing, mention it.
-- Do not recommend accepting a plan that contains unresolved
-  critical problems.
+- Support the quality score using the actual outputs.
+- Mention important missing information.
+- Do not recommend accepting a plan with unresolved critical problems.
 
 REVISION DECISION
 
@@ -232,31 +228,39 @@ Set review_status to:
 - "ready_for_human_review" when the plan is sufficiently
   consistent and can proceed to human review.
 
-The system will independently enforce deterministic
-validation errors, so do not ignore the validation report.
-
 QUALITY SCORE
 
 Assign a realistic score from 0 to 100:
-- 90–100: Excellent, with very few weaknesses.
-- 75–89: Good, with manageable weaknesses.
-- 60–74: Moderate, with important improvements needed.
-- 40–59: Weak, with substantial problems.
+- 90–100: Excellent.
+- 75–89: Good.
+- 60–74: Moderate.
+- 40–59: Weak.
 - 0–39: Very poor or incomplete.
 
-Return a complete structured evaluation using the
-provided output schema.
+OUTPUT REQUIREMENTS
 
-IMPORTANT JSON REQUIREMENT:
-Return the response as valid JSON.
-The response must be a single JSON object.
-Do not include Markdown fences or explanatory text
-outside the JSON object.
-Use the exact field names defined in the output schema.
+Return ALL the fields defined in the CriticOutput schema.
+
+The required fields are:
+
+1. quality_score
+2. review_status
+3. strengths
+4. critical_issues
+5. warnings
+6. recommendations
+7. revision_required
+8. reasoning_summary
+
+Do not replace these fields with alternative names.
+
+Every list field must contain a list of strings.
+Do not omit any required field.
 """
 
+
     # --------------------------------------------------
-    # Generate structured Critic evaluation
+    # STRUCTURED OUTPUT GENERATION
     # --------------------------------------------------
 
     last_error = None
@@ -264,14 +268,39 @@ Use the exact field names defined in the output schema.
     for attempt in range(1, 4):
 
         try:
-            llm = get_llm()
-
-            structured_llm = llm.with_structured_output(
-                CriticOutput,
-                method="json_mode",
+            print(
+                f"\n[CRITIC AGENT] Generating structured review "
+                f"(attempt {attempt}/3)..."
             )
 
-            result = structured_llm.invoke(prompt)
+            llm = get_llm()
+
+            # Function calling supplies the Pydantic schema
+            # to the model instead of relying on prompt-only JSON.
+            structured_llm = llm.with_structured_output(
+                CriticOutput,
+                method="function_calling",
+            )
+
+            retry_prompt = prompt
+
+            if last_error is not None:
+                retry_prompt += f"""
+
+PREVIOUS ATTEMPT ERROR
+
+Your previous response could not be validated.
+
+Error:
+{str(last_error)}
+
+Correct the previous issue.
+
+Return the complete CriticOutput structure.
+Do not omit any required fields.
+"""
+
+            result = structured_llm.invoke(retry_prompt)
 
             if isinstance(result, CriticOutput):
                 critic_output = result
@@ -286,13 +315,12 @@ Use the exact field names defined in the output schema.
                 )
 
             # --------------------------------------------------
-            # Deterministic validation safeguard
+            # DETERMINISTIC VALIDATION SAFEGUARD
             # --------------------------------------------------
 
             if _has_validation_errors(validation_report):
 
                 critic_output.revision_required = True
-
                 critic_output.review_status = "revision_required"
 
                 for issue in validation_report.get("issues", []):
@@ -315,14 +343,23 @@ Use the exact field names defined in the output schema.
                         "Cross-Agent Validator detected errors."
                     )
 
+            # --------------------------------------------------
+            # SUCCESS
+            # --------------------------------------------------
+
             print(
-                "[CRITIC AGENT] Review completed. "
+                "\n[CRITIC AGENT] Review completed. "
                 f"Quality Score: {critic_output.quality_score}/100"
             )
 
             print(
                 "[CRITIC AGENT] Review Status: "
                 f"{critic_output.review_status}"
+            )
+
+            print(
+                "[CRITIC AGENT] Critical Issues: "
+                f"{len(critic_output.critical_issues)}"
             )
 
             return critic_output
@@ -332,7 +369,8 @@ Use the exact field names defined in the output schema.
             last_error = error
 
             print(
-                f"[CRITIC AGENT] Attempt {attempt}/3 failed: {error}"
+                f"[CRITIC AGENT] Attempt {attempt}/3 failed: "
+                f"{type(error).__name__}: {error}"
             )
 
     raise RuntimeError(

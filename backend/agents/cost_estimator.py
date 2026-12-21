@@ -15,7 +15,10 @@ from backend.llm import get_llm
 from backend.tools.calculator import check_budget_feasibility
 
 
-# 1. Structured output schema
+# ==================================================
+# 1. STRUCTURED OUTPUT SCHEMA
+# ==================================================
+
 class CostEstimatorOutput(BaseModel):
 
     cost_categories: list[str] = Field(
@@ -24,10 +27,13 @@ class CostEstimatorOutput(BaseModel):
         description="Major startup cost categories with illustrative estimated amounts in INR."
     )
 
+    # Increased from 5 to 7 because Groq may generate
+    # additional legitimate one-time expense categories.
+    # No cost items are silently discarded.
     one_time_costs: list[str] = Field(
         min_length=2,
-        max_length=5,
-        description="Illustrative one-time startup expenses."
+        max_length=7,
+        description="Illustrative one-time startup expenses. Provide 2 to 7 distinct items."
     )
 
     recurring_costs: list[str] = Field(
@@ -84,6 +90,7 @@ class CostEstimatorOutput(BaseModel):
     )
     @classmethod
     def validate_finite_estimates(cls, value):
+
         if not math.isfinite(value):
             raise ValueError(
                 "Investment estimates must be finite numbers."
@@ -127,7 +134,10 @@ class CostEstimatorOutput(BaseModel):
         return items
 
 
-# 2. System prompt
+# ==================================================
+# 2. SYSTEM PROMPT
+# ==================================================
+
 SYSTEM_PROMPT = """
 You are a Startup Cost Estimation Analyst.
 
@@ -192,17 +202,22 @@ REVISION RULES:
 - Never blindly copy the previous output.
 - If no revision instruction is supplied, perform a fresh analysis.
 
-OUTPUT:
+OUTPUT RULES:
 
 - Complete every required field.
-- Lists must contain 2 to 5 distinct items.
+- one_time_costs must contain 2 to 7 distinct items.
+- All other lists must contain 2 to 5 distinct items,
+  except cost_categories which may contain up to 7.
 - Avoid repeating the same information.
 - Use concise, practical language.
 - Do not include markdown headings inside field values.
 """
 
 
-# 3. Prompt template
+# ==================================================
+# 3. PROMPT TEMPLATE
+# ==================================================
+
 prompt = ChatPromptTemplate.from_messages([
     ("system", SYSTEM_PROMPT),
     (
@@ -229,19 +244,25 @@ Clearly distinguish illustrative estimates from verified costs.
 ])
 
 
-# 4. Indian currency formatting
+# ==================================================
+# 4. INDIAN CURRENCY FORMATTING
+# ==================================================
+
 def format_inr(amount: float) -> str:
     """Format numbers using the Indian numbering system."""
+
     is_negative = amount < 0
 
     formatted = f"{abs(amount):.2f}"
     integer_part, decimal_part = formatted.split(".")
 
     if len(integer_part) > 3:
+
         last_three = integer_part[-3:]
         remaining = integer_part[:-3]
 
         groups = []
+
         while remaining:
             groups.insert(0, remaining[-2:])
             remaining = remaining[:-2]
@@ -253,7 +274,10 @@ def format_inr(amount: float) -> str:
     return f"{sign}₹{integer_part}.{decimal_part}"
 
 
-# 5. Deterministic budget feasibility calculation
+# ==================================================
+# 5. DETERMINISTIC BUDGET FEASIBILITY CALCULATION
+# ==================================================
+
 def _calculate_budget_feasibility(
     minimum_estimate: float,
     maximum_estimate: float,
@@ -282,8 +306,9 @@ def _calculate_budget_feasibility(
 
         return (
             "The full estimated initial investment range fits within "
-            f"the available budget of {format_inr(budget)}. "
-            f"Estimated remaining budget: "
+            "the available budget of "
+            f"{format_inr(budget)}. "
+            "Estimated remaining budget: "
             f"{format_inr(maximum_difference)} "
             "after accounting for the maximum estimate. "
             "This is a preliminary calculation; actual costs and "
@@ -295,7 +320,7 @@ def _calculate_budget_feasibility(
         return (
             "The available budget covers the lower end of the estimated "
             "investment range but not the full range. "
-            f"The potential shortfall is up to "
+            "The potential shortfall is up to "
             f"{format_inr(abs(maximum_difference))}. "
             "Consider a smaller pilot launch, reducing setup costs, "
             "or increasing the available budget."
@@ -304,14 +329,17 @@ def _calculate_budget_feasibility(
     return (
         "The available budget is insufficient even for the lower end "
         "of the estimated investment range. "
-        f"The minimum estimated shortfall is "
+        "The minimum estimated shortfall is "
         f"{format_inr(abs(minimum_difference))}. "
         "Reduce the launch scope, explore lower-cost alternatives, "
         "or secure additional funding before proceeding."
     )
 
 
-# 6. Agent execution
+# ==================================================
+# 6. AGENT EXECUTION
+# ==================================================
+
 MAX_ATTEMPTS = 3
 
 
@@ -323,7 +351,10 @@ def run_cost_estimation(
     previous_output: dict | None = None
 ) -> CostEstimatorOutput:
 
+    # ----------------------------------------------
     # Input validation
+    # ----------------------------------------------
+
     if (
         not isinstance(business_idea, str)
         or not business_idea.strip()
@@ -343,6 +374,7 @@ def run_cost_estimation(
     check_budget_feasibility(0, budget)
 
     if revision_instruction is not None:
+
         if (
             not isinstance(revision_instruction, str)
             or not revision_instruction.strip()
@@ -352,10 +384,15 @@ def run_cost_estimation(
             )
 
     if previous_output is not None:
+
         if not isinstance(previous_output, dict):
             raise ValueError(
                 "Previous output must be a dictionary."
             )
+
+    # ----------------------------------------------
+    # LLM initialization
+    # ----------------------------------------------
 
     llm = get_llm()
 
@@ -369,7 +406,12 @@ def run_cost_estimation(
     last_error = None
 
     previous_output_text = (
-        json.dumps(previous_output, ensure_ascii=False, indent=2)
+        json.dumps(
+            previous_output,
+            ensure_ascii=False,
+            indent=2,
+            default=str
+        )
         if previous_output is not None
         else "No previous cost estimation available."
     )
@@ -379,6 +421,10 @@ def run_cost_estimation(
         if revision_instruction
         else "No revision requested. Perform the initial cost analysis."
     )
+
+    # ----------------------------------------------
+    # Execution with retry handling
+    # ----------------------------------------------
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
 
@@ -397,10 +443,13 @@ def run_cost_estimation(
                 result,
                 CostEstimatorOutput
             ):
+
                 result = CostEstimatorOutput.model_validate(
                     result
                 )
 
+            # Independently calculate budget feasibility.
+            # Do not rely on the LLM-generated assessment.
             feasibility = _calculate_budget_feasibility(
                 minimum_estimate=(
                     result.estimated_initial_investment_min_inr
@@ -425,16 +474,29 @@ def run_cost_estimation(
 
                 print(
                     f"Cost Estimator Agent attempt "
-                    f"{attempt} failed. Retrying..."
+                    f"{attempt} failed: {error}"
                 )
 
-                retry_note = """
-Your previous response was incomplete or invalid.
+                retry_note = f"""
+Your previous response failed validation or execution.
+
+Previous error:
+{str(error)}
+
+Correct the specific issue described above.
 
 Generate the complete structured response again.
 Include every required field.
-Ensure all lists contain 2 to 5 distinct items.
-Do not omit any fields.
+
+List constraints:
+- one_time_costs: 2 to 7 distinct items.
+- cost_categories: 3 to 7 distinct items.
+- recurring_costs: 2 to 5 distinct items.
+- cost_reduction_strategies: 2 to 5 distinct items.
+- assumptions: 2 to 5 distinct items.
+
+Do not omit fields.
+Do not repeat list items.
 Clearly label estimates as illustrative.
 Ensure the numerical minimum investment does not
 exceed the numerical maximum investment.
@@ -445,5 +507,6 @@ Avoid unsupported exact financial claims.
 
     raise RuntimeError(
         f"Cost Estimator Agent failed after "
-        f"{MAX_ATTEMPTS} attempts."
+        f"{MAX_ATTEMPTS} attempts. "
+        f"Last error: {last_error}"
     ) from last_error

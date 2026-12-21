@@ -279,15 +279,397 @@ def _unique_items(*groups: list[str]) -> list[str]:
 
 
 # ==================================================
-# 4. AUTHORITATIVE FINANCIAL DATA
+# 4. NORMALIZE LLM RESPONSE
+# ==================================================
+
+def _parse_json_response(value: Any) -> Any:
+    """
+    Parse JSON returned as a string.
+
+    Some JSON-mode responses arrive as dictionaries, while others
+    may arrive as strings. This helper supports both.
+    """
+
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+
+    if isinstance(value, dict):
+        return value
+
+    if isinstance(value, str):
+        cleaned = value.strip()
+
+        if cleaned.startswith("```"):
+            cleaned = cleaned.replace("```json", "", 1)
+            cleaned = cleaned.replace("```", "")
+            cleaned = cleaned.strip()
+
+        try:
+            return json.loads(cleaned)
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                "The LLM response was not valid JSON."
+            ) from error
+
+    raise ValueError(
+        "The LLM response must be a JSON object."
+    )
+
+
+def _as_section_dict(
+    value: Any,
+    section_name: str,
+) -> dict:
+    """
+    Convert a narrative section into a dictionary.
+
+    If Groq returns prose instead of a nested JSON object,
+    preserve that prose under a suitable field.
+    """
+
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+
+    if isinstance(value, dict):
+        return value
+
+    if isinstance(value, str) and value.strip():
+        return {
+            "_plain_text": value.strip()
+        }
+
+    raise ValueError(
+        f"Narrative section '{section_name}' is missing "
+        "or has an unsupported value."
+    )
+
+
+def _normalize_string_list(value: Any) -> list[str]:
+    if value is None:
+        return []
+
+    if isinstance(value, str):
+        cleaned = value.strip()
+
+        if not cleaned:
+            return []
+
+        # A string may itself contain a JSON list.
+        try:
+            parsed = json.loads(cleaned)
+
+            if isinstance(parsed, list):
+                value = parsed
+            else:
+                value = [cleaned]
+        except json.JSONDecodeError:
+            value = [cleaned]
+
+    if not isinstance(value, list):
+        return [str(value).strip()]
+
+    return [
+        str(item).strip()
+        for item in value
+        if item is not None and str(item).strip()
+    ]
+
+
+def _normalize_narrative_payload(
+    payload: Any,
+    business_idea: str,
+) -> NarrativeSections:
+    """
+    Normalize Groq's response before Pydantic validation.
+
+    Expected response:
+        Nested dictionaries for the first five sections.
+        Lists of dictionaries for risks and milestones.
+        A list of strings for final recommendations.
+
+    If Groq returns a plain string for a section, preserve the
+    string instead of failing the complete workflow.
+    """
+
+    payload = _parse_json_response(payload)
+
+    if not isinstance(payload, dict):
+        raise ValueError(
+            "Narrative response must be a JSON object."
+        )
+
+    # --------------------------------------------------
+    # Executive summary
+    # --------------------------------------------------
+
+    executive = _as_section_dict(
+        payload.get("executive_summary"),
+        "executive_summary",
+    )
+
+    executive_text = executive.get("_plain_text", "")
+
+    executive = {
+        "business_name": executive.get(
+            "business_name",
+            business_idea,
+        ),
+        "business_overview": executive.get(
+            "business_overview",
+            executive_text or (
+                "Business overview requires further development."
+            ),
+        ),
+        "value_proposition": executive.get(
+            "value_proposition",
+            "The value proposition requires further validation.",
+        ),
+        "launch_objective": executive.get(
+            "launch_objective",
+            "Launch through a controlled pilot and validate demand.",
+        ),
+    }
+
+    # --------------------------------------------------
+    # Market analysis
+    # --------------------------------------------------
+
+    market = _as_section_dict(
+        payload.get("market_analysis"),
+        "market_analysis",
+    )
+
+    market_text = market.get("_plain_text", "")
+
+    market = {
+        "market_overview": market.get(
+            "market_overview",
+            market_text or (
+                "Market overview requires further research."
+            ),
+        ),
+        "market_trends": _normalize_string_list(
+            market.get("market_trends", [])
+        ),
+        "competitor_analysis": market.get(
+            "competitor_analysis",
+            "Competitor analysis was not separately provided.",
+        ),
+        "market_opportunities": _normalize_string_list(
+            market.get("market_opportunities", [])
+        ),
+        "market_risks": _normalize_string_list(
+            market.get("market_risks", [])
+        ),
+    }
+
+    # --------------------------------------------------
+    # Customer strategy
+    # --------------------------------------------------
+
+    customer = _as_section_dict(
+        payload.get("customer_strategy"),
+        "customer_strategy",
+    )
+
+    customer_text = customer.get("_plain_text", "")
+
+    customer = {
+        "primary_target_audience": customer.get(
+            "primary_target_audience",
+            customer_text or (
+                "Target audience requires further validation."
+            ),
+        ),
+        "customer_segments": _normalize_string_list(
+            customer.get("customer_segments", [])
+        ),
+        "customer_personas": _normalize_string_list(
+            customer.get("customer_personas", [])
+        ),
+        "customer_needs": _normalize_string_list(
+            customer.get("customer_needs", [])
+        ),
+        "pricing_strategy": customer.get(
+            "pricing_strategy",
+            "Pricing should be validated through customer research.",
+        ),
+    }
+
+    # --------------------------------------------------
+    # Business model
+    # --------------------------------------------------
+
+    business_model = _as_section_dict(
+        payload.get("business_model"),
+        "business_model",
+    )
+
+    business_model_text = business_model.get("_plain_text", "")
+
+    business_model = {
+        "revenue_streams": _normalize_string_list(
+            business_model.get("revenue_streams", [])
+        ),
+        "products_or_services": _normalize_string_list(
+            business_model.get("products_or_services", [])
+        ),
+        "operational_model": business_model.get(
+            "operational_model",
+            business_model_text or (
+                "Operational model requires further definition."
+            ),
+        ),
+        "key_resources": _normalize_string_list(
+            business_model.get("key_resources", [])
+        ),
+        "key_partnerships": _normalize_string_list(
+            business_model.get("key_partnerships", [])
+        ),
+    }
+
+    # --------------------------------------------------
+    # Marketing plan
+    # --------------------------------------------------
+
+    marketing = _as_section_dict(
+        payload.get("marketing_plan"),
+        "marketing_plan",
+    )
+
+    marketing_text = marketing.get("_plain_text", "")
+
+    marketing = {
+        "brand_positioning": marketing.get(
+            "brand_positioning",
+            marketing_text or (
+                "Brand positioning requires further definition."
+            ),
+        ),
+        "marketing_channels": _normalize_string_list(
+            marketing.get("marketing_channels", [])
+        ),
+        "customer_acquisition_strategy": _normalize_string_list(
+            marketing.get("customer_acquisition_strategy", [])
+        ),
+        "launch_campaigns": _normalize_string_list(
+            marketing.get("launch_campaigns", [])
+        ),
+    }
+
+    # --------------------------------------------------
+    # Risk management
+    # --------------------------------------------------
+
+    raw_risks = payload.get("risk_management", [])
+
+    if isinstance(raw_risks, str):
+        raw_risks = _normalize_string_list(raw_risks)
+
+    if not isinstance(raw_risks, list):
+        raw_risks = []
+
+    normalized_risks = []
+
+    for item in raw_risks:
+        if isinstance(item, dict):
+            normalized_risks.append({
+                "risk": item.get(
+                    "risk",
+                    "Risk requires further assessment.",
+                ),
+                "impact": item.get(
+                    "impact",
+                    "Potential impact requires assessment.",
+                ),
+                "mitigation": item.get(
+                    "mitigation",
+                    "Define and validate a mitigation plan.",
+                ),
+            })
+
+        elif isinstance(item, str) and item.strip():
+            normalized_risks.append({
+                "risk": item.strip(),
+                "impact": (
+                    "Impact requires further assessment."
+                ),
+                "mitigation": (
+                    "Define and validate a mitigation plan."
+                ),
+            })
+
+    # --------------------------------------------------
+    # Launch roadmap
+    # --------------------------------------------------
+
+    raw_roadmap = payload.get("launch_roadmap", [])
+
+    if isinstance(raw_roadmap, str):
+        raw_roadmap = _normalize_string_list(raw_roadmap)
+
+    if not isinstance(raw_roadmap, list):
+        raw_roadmap = []
+
+    normalized_roadmap = []
+
+    for item in raw_roadmap:
+        if isinstance(item, dict):
+            normalized_roadmap.append({
+                "phase": item.get(
+                    "phase",
+                    "Launch preparation",
+                ),
+                "activities": _normalize_string_list(
+                    item.get("activities", [])
+                ),
+                "expected_outcome": item.get(
+                    "expected_outcome",
+                    "Milestone outcome requires validation.",
+                ),
+            })
+
+        elif isinstance(item, str) and item.strip():
+            normalized_roadmap.append({
+                "phase": "Launch preparation",
+                "activities": [item.strip()],
+                "expected_outcome": (
+                    "Complete the listed activity and review its outcome."
+                ),
+            })
+
+    # --------------------------------------------------
+    # Final recommendations
+    # --------------------------------------------------
+
+    recommendations = _normalize_string_list(
+        payload.get("final_recommendations", [])
+    )
+
+    normalized_payload = {
+        "executive_summary": executive,
+        "market_analysis": market,
+        "customer_strategy": customer,
+        "business_model": business_model,
+        "marketing_plan": marketing,
+        "risk_management": normalized_risks,
+        "launch_roadmap": normalized_roadmap,
+        "final_recommendations": recommendations,
+    }
+
+    return NarrativeSections.model_validate(
+        normalized_payload
+    )
+
+
+# ==================================================
+# 5. AUTHORITATIVE FINANCIAL DATA
 # ==================================================
 
 def _build_authoritative_financial_plan(
     cost_data: dict,
     financial_data: dict,
 ) -> tuple[InvestmentPlan, FinancialPlan]:
-
-    # Cost Estimator: investment range.
 
     investment_min = _required_number(
         cost_data,
@@ -307,8 +689,6 @@ def _build_authoritative_financial_plan(
         raise ValueError(
             "Cost Estimator investment minimum cannot exceed maximum."
         )
-
-    # Financial Analyst: numerical assumptions.
 
     selling_price = _required_number(
         financial_data,
@@ -477,7 +857,7 @@ def _build_authoritative_financial_plan(
 
 
 # ==================================================
-# 5. ASSEMBLE FINAL BUSINESS PLAN
+# 6. ASSEMBLE FINAL BUSINESS PLAN
 # ==================================================
 
 def _build_final_plan(
@@ -485,6 +865,7 @@ def _build_final_plan(
     state: dict,
     agent_outputs: dict,
 ) -> FinalBusinessPlan:
+
     cost_data = agent_outputs["cost_estimation"]
     financial_data = agent_outputs["financial_analysis"]
     marketing_data = agent_outputs["marketing_strategy"]
@@ -496,13 +877,21 @@ def _build_final_plan(
         )
     )
 
-    # Convert narrative-specific Pydantic models into dictionaries.
-    # FinalBusinessPlan has its own nested model classes, so passing
-    # Narrative* instances directly would cause Pydantic validation errors.
-    executive_summary = _to_dict(narrative.executive_summary)
-    market_analysis = _to_dict(narrative.market_analysis)
-    customer_strategy = _to_dict(narrative.customer_strategy)
-    business_model = _to_dict(narrative.business_model)
+    executive_summary = _to_dict(
+        narrative.executive_summary
+    )
+
+    market_analysis = _to_dict(
+        narrative.market_analysis
+    )
+
+    customer_strategy = _to_dict(
+        narrative.customer_strategy
+    )
+
+    business_model = _to_dict(
+        narrative.business_model
+    )
 
     risk_management = [
         _to_dict(item)
@@ -515,13 +904,18 @@ def _build_final_plan(
     ]
 
     # Preserve the Marketing Strategist's positioning when available.
-    brand_positioning = marketing_data.get("brand_positioning")
+
+    brand_positioning = marketing_data.get(
+        "brand_positioning"
+    )
 
     if (
         not isinstance(brand_positioning, str)
         or not brand_positioning.strip()
     ):
-        brand_positioning = narrative.marketing_plan.brand_positioning
+        brand_positioning = (
+            narrative.marketing_plan.brand_positioning
+        )
 
     marketing_plan = MarketingPlan(
         brand_positioning=brand_positioning.strip(),
@@ -541,24 +935,58 @@ def _build_final_plan(
     )
 
     # Collect Critic observations and validation feedback.
-    critic_data = _to_dict(state["critic_feedback"])
-    validation_data = _to_dict(state["validation_report"])
+
+    critic_data = _to_dict(
+        state["critic_feedback"]
+    )
+
+    validation_data = _to_dict(
+        state["validation_report"]
+    )
 
     critic_observations = _unique_items(
+        _list_from(critic_data, "critical_issues"),
         _list_from(critic_data, "recommendations"),
         _list_from(critic_data, "feedback"),
         _list_from(validation_data, "warnings"),
         _list_from(validation_data, "issues"),
     )
 
-    # Preserve the human reviewer's feedback for traceability.
+    # A low Critic score means the plan must not be presented
+    # as financially validated or investment-ready.
+
+    quality_score = critic_data.get("quality_score")
+
+    if (
+        isinstance(quality_score, (int, float))
+        and not isinstance(quality_score, bool)
+        and quality_score < 70
+    ):
+        financial_plan.financial_viability += (
+            " IMPORTANT: This is a preliminary estimate, not a "
+            "verified financial assessment. The Critic quality score "
+            f"was {quality_score}/100. Resolve the listed critical "
+            "issues and validate assumptions before committing funds."
+        )
+
+        critic_observations = _unique_items(
+            critic_observations,
+            [
+                "The plan received a Critic quality score below 70/100 "
+                "and requires further review before implementation."
+            ],
+        )
+
+    # Preserve human feedback for traceability.
+
     human_feedback = state.get("human_feedback")
     feedback_addressed = []
 
     if isinstance(human_feedback, str) and human_feedback.strip():
-        feedback_addressed.append(human_feedback.strip())
+        feedback_addressed.append(
+            human_feedback.strip()
+        )
 
-    # Assemble the final validated business plan.
     return FinalBusinessPlan(
         executive_summary=executive_summary,
         market_analysis=market_analysis,
@@ -571,12 +999,14 @@ def _build_final_plan(
         launch_roadmap=launch_roadmap,
         critic_observations=critic_observations,
         human_feedback_addressed=feedback_addressed,
-        final_recommendations=list(narrative.final_recommendations),
+        final_recommendations=list(
+            narrative.final_recommendations
+        ),
     )
 
 
 # ==================================================
-# 6. FINAL PLAN GENERATOR
+# 7. FINAL PLAN GENERATOR
 # ==================================================
 
 def generate_final_business_plan(state: dict) -> dict:
@@ -691,8 +1121,81 @@ IMPORTANT INSTRUCTIONS:
 12. Do not claim that human feedback was implemented unless
     supported by the supplied feedback.
 13. Do not contradict validation warnings or Critic observations.
+14. If information is missing, state that it requires validation.
+15. Every section must use the exact JSON data type shown below.
 
-Return only fields defined in the NarrativeSections schema.
+OUTPUT FORMAT - MANDATORY:
+
+Return exactly one valid JSON object.
+
+The top-level fields must be:
+- executive_summary: JSON object
+- market_analysis: JSON object
+- customer_strategy: JSON object
+- business_model: JSON object
+- marketing_plan: JSON object
+- risk_management: JSON array of JSON objects
+- launch_roadmap: JSON array of JSON objects
+- final_recommendations: JSON array of strings
+
+EXPECTED JSON STRUCTURE:
+
+{{
+  "executive_summary": {{
+    "business_name": "Business name",
+    "business_overview": "Overview",
+    "value_proposition": "Value proposition",
+    "launch_objective": "Launch objective"
+  }},
+  "market_analysis": {{
+    "market_overview": "Market overview",
+    "market_trends": ["Trend 1", "Trend 2"],
+    "competitor_analysis": "Competitor analysis",
+    "market_opportunities": ["Opportunity 1"],
+    "market_risks": ["Risk 1"]
+  }},
+  "customer_strategy": {{
+    "primary_target_audience": "Target audience",
+    "customer_segments": ["Segment 1"],
+    "customer_personas": ["Persona 1"],
+    "customer_needs": ["Need 1"],
+    "pricing_strategy": "Pricing strategy"
+  }},
+  "business_model": {{
+    "revenue_streams": ["Revenue stream 1"],
+    "products_or_services": ["Product 1"],
+    "operational_model": "Operational model",
+    "key_resources": ["Resource 1"],
+    "key_partnerships": ["Partner 1"]
+  }},
+  "marketing_plan": {{
+    "brand_positioning": "Brand positioning",
+    "marketing_channels": ["Channel 1"],
+    "customer_acquisition_strategy": ["Strategy 1"],
+    "launch_campaigns": ["Campaign 1"]
+  }},
+  "risk_management": [
+    {{
+      "risk": "Risk description",
+      "impact": "Potential impact",
+      "mitigation": "Mitigation strategy"
+    }}
+  ],
+  "launch_roadmap": [
+    {{
+      "phase": "Phase name",
+      "activities": ["Activity 1"],
+      "expected_outcome": "Expected outcome"
+    }}
+  ],
+  "final_recommendations": ["Recommendation 1"]
+}}
+
+Do not replace nested JSON objects with strings.
+Do not replace JSON arrays with strings.
+Use double quotes for all keys and string values.
+Do not include Markdown fences, comments, or explanations.
+Return only the JSON object.
 """
 
     print(
@@ -711,14 +1214,42 @@ Return only fields defined in the NarrativeSections schema.
                 )
             )
 
-            result = structured_llm.invoke(prompt)
+            current_prompt = prompt
 
-            if isinstance(result, NarrativeSections):
-                narrative = result
-            else:
-                narrative = NarrativeSections.model_validate(
-                    result
-                )
+            if last_error is not None:
+                current_prompt += f"""
+
+RETRY INSTRUCTION:
+
+Your previous attempt failed with this error:
+
+{str(last_error)}
+
+Correct the response structure.
+
+Important:
+- executive_summary must be a JSON object.
+- market_analysis must be a JSON object.
+- customer_strategy must be a JSON object.
+- business_model must be a JSON object.
+- marketing_plan must be a JSON object.
+- risk_management must be an array of JSON objects.
+- launch_roadmap must be an array of JSON objects.
+- final_recommendations must be an array of strings.
+
+Do not return plain strings for nested objects or arrays.
+
+Return one valid JSON object only.
+"""
+
+            result = structured_llm.invoke(
+                current_prompt
+            )
+
+            narrative = _normalize_narrative_payload(
+                result,
+                business_idea.strip(),
+            )
 
             final_plan = _build_final_plan(
                 narrative,

@@ -1,5 +1,7 @@
 
 from typing import Literal, Any
+import json
+import time
 
 from pydantic import BaseModel, Field
 
@@ -18,12 +20,15 @@ SPECIALIST_AGENTS = [
     "financial_analysis",
 ]
 
+MAX_ATTEMPTS = 3
+
 
 # ==================================================
 # PYDANTIC OUTPUT MODEL
 # ==================================================
 
 class OrchestratorOutput(BaseModel):
+
     decision: Literal[
         "revise",
         "ready_for_human_review"
@@ -51,6 +56,7 @@ class OrchestratorOutput(BaseModel):
 # ==================================================
 
 def convert_to_dict(value: Any) -> dict:
+
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json")
 
@@ -120,12 +126,20 @@ def run_orchestrator(
             "Critic feedback must contain revision_required"
         )
 
-    if not isinstance(revision_count, int) or revision_count < 0:
+    if (
+        isinstance(revision_count, bool)
+        or not isinstance(revision_count, int)
+        or revision_count < 0
+    ):
         raise ValueError(
             "revision_count must be a non-negative integer"
         )
 
-    if not isinstance(max_revisions, int) or max_revisions < 0:
+    if (
+        isinstance(max_revisions, bool)
+        or not isinstance(max_revisions, int)
+        or max_revisions < 0
+    ):
         raise ValueError(
             "max_revisions must be a non-negative integer"
         )
@@ -193,7 +207,7 @@ and improve the business launch plan.
 
 Review the following information:
 
-{prompt_data}
+{json.dumps(prompt_data, ensure_ascii=False, indent=2, default=str)}
 
 The available specialist agents are:
 
@@ -203,7 +217,7 @@ The available specialist agents are:
 4. marketing_strategy
 5. financial_analysis
 
-Your tasks:
+YOUR TASKS:
 
 1. Study the Critic's critical issues and recommendations.
 2. Study the cross-agent validation report.
@@ -225,8 +239,30 @@ IMPORTANT RULES:
 - Instructions must be specific and actionable.
 - Do not invent business information.
 - Do not modify the original business requirements.
+- Do not select every agent unless every agent
+  genuinely requires revision.
 
-Return a structured OrchestratorOutput.
+OUTPUT FORMAT:
+
+Return ONLY a valid JSON object.
+
+The JSON object must follow this structure:
+
+{{
+    "decision": "revise",
+    "agents_to_revise": [
+        "cost_estimation"
+    ],
+    "revision_instructions": {{
+        "cost_estimation": "Specific correction instructions."
+    }},
+    "reasoning_summary": "Explain why these agents need revision."
+}}
+
+The example above is illustrative.
+Select agents based on the actual evidence.
+
+Your response must be valid JSON.
 """
 
     # --------------------------------------------------
@@ -234,16 +270,20 @@ Return a structured OrchestratorOutput.
     # --------------------------------------------------
 
     last_error = None
+    retry_note = ""
 
-    for attempt in range(3):
+    llm = get_llm().with_structured_output(
+        OrchestratorOutput,
+        method="json_mode",
+    )
+
+    for attempt in range(1, MAX_ATTEMPTS + 1):
 
         try:
-            llm = get_llm().with_structured_output(
-                OrchestratorOutput,
-                method="json_mode",
-            )
 
-            result = llm.invoke(prompt)
+            current_prompt = prompt + retry_note
+
+            result = llm.invoke(current_prompt)
 
             output = convert_to_dict(result)
 
@@ -264,18 +304,27 @@ Return a structured OrchestratorOutput.
                 )
             )
 
+            # Remove any unexpected agent names defensively.
+            selected_agents = [
+                agent
+                for agent in selected_agents
+                if agent in SPECIALIST_AGENTS
+            ]
+
             # If the LLM did not select an agent,
             # conservatively request all agents to review.
             if not selected_agents:
                 selected_agents = SPECIALIST_AGENTS.copy()
 
             instructions = (
-                orchestrator_output.revision_instructions
+                orchestrator_output.revision_instructions.copy()
             )
 
             # Ensure every selected agent has instructions.
             for agent in selected_agents:
+
                 if not instructions.get(agent):
+
                     instructions[agent] = (
                         "Review your existing output against "
                         "the Critic feedback and validation report. "
@@ -283,7 +332,7 @@ Return a structured OrchestratorOutput.
                         "unsupported information."
                     )
 
-            return OrchestratorOutput(
+            final_output = OrchestratorOutput(
                 decision="revise",
                 agents_to_revise=selected_agents,
                 revision_instructions={
@@ -295,18 +344,48 @@ Return a structured OrchestratorOutput.
                 ),
             )
 
+            print(
+                "[ORCHESTRATOR] Review completed successfully."
+            )
+
+            print(
+                "[ORCHESTRATOR] Selected agents:",
+                ", ".join(final_output.agents_to_revise)
+            )
+
+            return final_output
+
         except Exception as error:
+
             last_error = error
 
             print(
                 f"[ORCHESTRATOR] Attempt "
-                f"{attempt + 1}/3 failed: {error}"
+                f"{attempt}/{MAX_ATTEMPTS} failed: {error}"
             )
+
+            if attempt < MAX_ATTEMPTS:
+
+                retry_note = f"""
+
+RETRY INSTRUCTION:
+
+Your previous attempt failed.
+
+Previous error:
+{str(error)[:1000]}
+
+Generate the complete response again.
+Return a valid JSON object matching the required schema.
+Include all required fields and valid agent names.
+"""
+
+                time.sleep(attempt)
 
     # --------------------------------------------------
     # 8. FAIL SAFELY
     # --------------------------------------------------
 
     raise RuntimeError(
-        "Orchestrator failed after 3 attempts"
+        f"Orchestrator failed after {MAX_ATTEMPTS} attempts"
     ) from last_error

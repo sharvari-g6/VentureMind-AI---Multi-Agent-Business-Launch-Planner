@@ -8,7 +8,10 @@ from langchain_core.prompts import ChatPromptTemplate
 from backend.llm import get_llm
 
 
-# 1. Structured output schema
+# ==================================================
+# 1. STRUCTURED OUTPUT SCHEMA
+# ==================================================
+
 class MarketingStrategyOutput(BaseModel):
 
     marketing_objectives: list[str] = Field(
@@ -41,10 +44,16 @@ class MarketingStrategyOutput(BaseModel):
         description="How the business can encourage repeat purchases and loyalty."
     )
 
+    # Allow up to 7 in the LLM-facing schema because models
+    # occasionally generate more than requested.
+    # Extra items are trimmed before returning the final result.
     marketing_budget_allocation: list[str] = Field(
         min_length=2,
-        max_length=5,
-        description="Illustrative marketing budget allocation with amounts or percentages."
+        max_length=7,
+        description=(
+            "Illustrative marketing budget allocation. "
+            "Return 2 to 5 distinct items in the final response."
+        )
     )
 
     performance_kpis: list[str] = Field(
@@ -88,7 +97,10 @@ class MarketingStrategyOutput(BaseModel):
         return items
 
 
-# 2. System prompt
+# ==================================================
+# 2. SYSTEM PROMPT
+# ==================================================
+
 SYSTEM_PROMPT = """
 You are a professional Marketing Strategist
 working for a business launch planning platform.
@@ -117,6 +129,7 @@ INSTRUCTIONS:
 - Distinguish customer acquisition from customer retention.
 - Every list must contain 2 to 5 distinct items,
   except performance_kpis which must contain 3 to 6.
+- Marketing budget allocation must contain no more than 5 items.
 - Avoid repetitive recommendations.
 - Keep recommendations specific and actionable.
 
@@ -156,10 +169,14 @@ OUTPUT:
 - Complete every required field.
 - Use clear and concise language.
 - Do not include markdown headings inside field values.
+- Return no more than 5 marketing budget allocation items.
 """
 
 
-# 3. Prompt template
+# ==================================================
+# 3. PROMPT TEMPLATE
+# ==================================================
+
 prompt = ChatPromptTemplate.from_messages([
     ("system", SYSTEM_PROMPT),
     (
@@ -180,15 +197,25 @@ Orchestrator Revision Instructions:
 {retry_note}
 
 Provide a realistic and actionable launch marketing strategy.
+
 Clearly distinguish illustrative allocations from actual expenses.
+Return no more than 5 marketing budget allocation items.
 """
     )
 ])
 
 
-# 4. Agent execution
-MAX_ATTEMPTS = 3
+# ==================================================
+# 4. AGENT CONFIGURATION
+# ==================================================
 
+MAX_ATTEMPTS = 3
+MAX_BUDGET_ALLOCATION_ITEMS = 5
+
+
+# ==================================================
+# 5. AGENT EXECUTION
+# ==================================================
 
 def run_marketing_strategy(
     business_idea: str,
@@ -198,7 +225,10 @@ def run_marketing_strategy(
     previous_output: dict | None = None
 ) -> MarketingStrategyOutput:
 
+    # ----------------------------------------------
     # Input validation
+    # ----------------------------------------------
+
     if (
         not isinstance(business_idea, str)
         or not business_idea.strip()
@@ -216,7 +246,9 @@ def run_marketing_strategy(
         or not isinstance(budget, (int, float))
         or budget < 0
     ):
-        raise ValueError("Marketing budget must be a non-negative number.")
+        raise ValueError(
+            "Marketing budget must be a non-negative number."
+        )
 
     if revision_instruction is not None:
         if (
@@ -233,8 +265,16 @@ def run_marketing_strategy(
                 "Previous output must be a dictionary."
             )
 
+    # ----------------------------------------------
+    # Prepare prompt inputs
+    # ----------------------------------------------
+
     previous_output_text = (
-        json.dumps(previous_output, ensure_ascii=False, indent=2)
+        json.dumps(
+            previous_output,
+            ensure_ascii=False,
+            indent=2
+        )
         if previous_output is not None
         else "No previous marketing strategy available."
     )
@@ -244,6 +284,10 @@ def run_marketing_strategy(
         if revision_instruction
         else "No revision requested. Perform the initial marketing analysis."
     )
+
+    # ----------------------------------------------
+    # Initialize LLM
+    # ----------------------------------------------
 
     llm = get_llm()
 
@@ -256,9 +300,14 @@ def run_marketing_strategy(
     retry_note = ""
     last_error = None
 
+    # ----------------------------------------------
+    # Execute with retries
+    # ----------------------------------------------
+
     for attempt in range(1, MAX_ATTEMPTS + 1):
 
         try:
+
             result = chain.invoke({
                 "business_idea": business_idea.strip(),
                 "location": location.strip(),
@@ -270,6 +319,33 @@ def run_marketing_strategy(
 
             if not isinstance(result, MarketingStrategyOutput):
                 result = MarketingStrategyOutput.model_validate(result)
+
+            # --------------------------------------
+            # Normalize budget allocation list
+            # --------------------------------------
+
+            allocations = result.marketing_budget_allocation
+
+            if len(allocations) > MAX_BUDGET_ALLOCATION_ITEMS:
+
+                print(
+                    "[MARKETING STRATEGIST] Generated "
+                    f"{len(allocations)} budget allocations. "
+                    f"Keeping the first "
+                    f"{MAX_BUDGET_ALLOCATION_ITEMS}."
+                )
+
+                result = result.model_copy(
+                    update={
+                        "marketing_budget_allocation": allocations[
+                            :MAX_BUDGET_ALLOCATION_ITEMS
+                        ]
+                    }
+                )
+
+            print(
+                "[MARKETING STRATEGIST] Strategy generated successfully."
+            )
 
             return result
 
@@ -284,19 +360,30 @@ def run_marketing_strategy(
                     f"{attempt} failed. Retrying..."
                 )
 
-                retry_note = """
-Your previous response was incomplete or invalid.
+                retry_note = f"""
+Your previous response failed.
+
+Previous error:
+{str(error)[:1000]}
 
 Generate the complete structured response again.
-Include every required field.
-Ensure all lists contain the required number
-of distinct items.
-Clearly label illustrative budget allocations.
-Do not invent campaign performance statistics.
-Respect the available marketing budget.
+
+Important constraints:
+- Include every required field.
+- Every list must respect its specified item limits.
+- Marketing budget allocation must contain between 2 and 5 items.
+- Do not generate 6 or more budget allocation items.
+- Ensure all list items are distinct.
+- Clearly label illustrative budget allocations.
+- Do not invent campaign performance statistics.
+- Respect the available marketing budget.
 """
 
                 time.sleep(attempt)
+
+    # ----------------------------------------------
+    # Final failure
+    # ----------------------------------------------
 
     raise RuntimeError(
         f"Marketing Strategist Agent failed after "
